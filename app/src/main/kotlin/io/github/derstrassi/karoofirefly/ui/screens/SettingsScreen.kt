@@ -53,6 +53,7 @@ import io.github.derstrassi.karoofirefly.ui.theme.KarooBackButton
 import io.github.derstrassi.karoofirefly.ui.theme.KarooBackButtonClearance
 import io.github.derstrassi.karoofirefly.ui.theme.KarooColors
 import io.github.derstrassi.karoofirefly.ui.theme.KarooDescription
+import io.github.derstrassi.karoofirefly.ui.theme.KarooDivider
 import io.github.derstrassi.karoofirefly.ui.theme.KarooHeading
 import io.github.derstrassi.karoofirefly.ui.theme.KarooInsetDivider
 import io.github.derstrassi.karoofirefly.ui.theme.KarooOnOff
@@ -178,10 +179,7 @@ private fun MainPage(
                 LightListRow(light, assignment, testResults[light.id], onOpenLight, onTestLight)
             }
 
-            KarooSectionHeader(
-                "Control automático",
-                "Durante la actividad cada luz usa su modo de día o de noche según la hora.",
-            )
+            KarooSectionHeader("Controles avanzados")
             KarooToggleRow(
                 label = "Encender al iniciar",
                 checked = settings.autoOnWithRide,
@@ -438,24 +436,30 @@ private fun LightPage(
             )
 
             if (assignment != null) {
-                KarooInsetDivider()
-                KarooHeading("Modo de día", Icons.Outlined.LightMode)
+                // Same layout as Karoo's own light page ("Modo predeterminado").
+                KarooDivider()
+                KarooRow(label = "Modo de día", icon = Icons.Outlined.LightMode, showDivider = false)
                 for (mode in modes) {
                     KarooRadioRow(mode.displayName, assignment.dayMode == mode.id) { update(day = mode.id) }
                 }
-                KarooInsetDivider()
-                KarooHeading("Modo de noche", Icons.Outlined.DarkMode)
+                Spacer(modifier = Modifier.height(8.dp))
+                KarooDivider()
+                KarooRow(label = "Modo de noche", icon = Icons.Outlined.DarkMode, showDivider = false)
                 for (mode in modes) {
                     KarooRadioRow(mode.displayName, assignment.nightMode == mode.id) { update(night = mode.id) }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
                 if (assignment.role == LightRole.REAR) {
-                    KarooInsetDivider()
-                    KarooHeading("Parpadeo con radar", Icons.Outlined.Radar)
-                    KarooOnOff(assignment.radarWarnFlash) { update(radar = it) }
-                    KarooDescription("Parpadea si se acerca un vehículo y la luz está apagada.")
+                    KarooDivider()
+                    KarooToggleRow(
+                        label = "Parpadeo con radar",
+                        subLabel = "Si se acerca un vehículo y la luz está apagada",
+                        checked = assignment.radarWarnFlash,
+                        onCheckedChange = { update(radar = it) },
+                        icon = Icons.Outlined.Radar,
+                    )
                 }
             }
-            Spacer(modifier = Modifier.height(16.dp))
 
             KarooSectionHeader("Gestionar luz")
             KarooRow(

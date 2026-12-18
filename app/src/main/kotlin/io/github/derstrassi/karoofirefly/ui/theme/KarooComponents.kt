@@ -3,6 +3,7 @@ package io.github.derstrassi.karoofirefly.ui.theme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -29,6 +30,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -125,6 +128,7 @@ fun KarooRow(
     value: String? = null,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    showDivider: Boolean = true,
 ) {
     Row(
         modifier =
@@ -152,7 +156,7 @@ fun KarooRow(
         }
         trailing?.invoke()
     }
-    KarooDivider()
+    if (showDivider) KarooDivider()
 }
 
 /** On/off setting shown the Karoo way: tap the row, the value reads ENCENDIDO / APAGADO. */
@@ -173,7 +177,10 @@ fun KarooToggleRow(
     )
 }
 
-/** Option in a radio list, as in Karoo's "Pantalla en reposo": ring on the left, label after it. */
+/**
+ * Option in a mode list, as on Karoo's own light page ("Modo predeterminado"): label indented
+ * under the heading row, black ring on the right, 40 dp rows.
+ */
 @Composable
 fun KarooRadioRow(
     label: String,
@@ -184,26 +191,20 @@ fun KarooRadioRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = 40.dp)
                 .clickable(onClick = onClick)
-                .padding(start = 18.dp, end = EdgePadding),
+                .padding(start = 33.dp, end = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Text(label, fontSize = 15.sp, color = KarooColors.Text, modifier = Modifier.weight(1f))
         KarooRadio(selected)
-        Spacer(modifier = Modifier.width(15.dp))
-        Text(label, fontSize = 15.sp, color = KarooColors.Heading, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
 private fun KarooRadio(selected: Boolean) {
     Box(
-        modifier =
-            Modifier.size(20.dp).border(
-                2.dp,
-                if (selected) KarooColors.Text else KarooColors.RadioOff,
-                CircleShape,
-            ),
+        modifier = Modifier.size(20.dp).border(2.dp, KarooColors.Text, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         if (selected) Box(modifier = Modifier.size(11.dp).background(KarooColors.Text, CircleShape))
@@ -374,7 +375,7 @@ fun KarooStatusCard(
                 .padding(horizontal = EdgePadding, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+            Icon(Icons.Filled.Share, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 if (connected) "CONECTADO" else "DESCONECTADO",
@@ -383,17 +384,19 @@ fun KarooStatusCard(
                 color = color,
                 modifier = Modifier.weight(1f),
             )
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
         }
         if (batteryLabel != null) {
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                batteryLabel.uppercase(),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = KarooColors.Text,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.End,
-            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    batteryLabel.uppercase(),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = KarooColors.Text,
+                )
+                Icon(Icons.Filled.BatteryStd, contentDescription = null, tint = KarooColors.Text, modifier = Modifier.size(22.dp))
+            }
             Spacer(modifier = Modifier.height(4.dp))
             Box(
                 modifier =
