@@ -304,7 +304,7 @@ private fun kindLabel(
     role: LightRole?,
 ): String =
     when {
-        light.partOfRadar -> "Trasera con radar"
+        light.partOfRadar -> "Radar"
         role == LightRole.FRONT -> "Delantera"
         role == LightRole.REAR -> "Trasera"
         else -> "Luz"

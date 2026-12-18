@@ -20,7 +20,7 @@ versión 0.7.2. Se instala como una app aparte (`io.github.eduferro26.karoolight
 ## Novedades 0.16.0
 
 - La app controla el canal de luz de todas las luces, también las integradas en radares (Varia, Lezyne). El canal de radar sigue siendo de Karoo.
-- La posición viene de la propia luz: solo se muestra (Delantera, Trasera, Trasera con radar).
+- La posición viene de la propia luz: solo se muestra (Delantera, Trasera o Radar).
 - Luces de radar: «Parpadeo con radar». Durante la actividad, al acercarse un vehículo la luz parpadea (o pasa a su modo más llamativo si ya parpadeaba) y vuelve a su modo cuando pasa.
 - «Eliminar configuración» pasa a ser «Restablecer configuración» (vuelve a los modos por defecto).
 - Recomendado: desactivar «Control automático» de cada luz en los sensores de Karoo.
