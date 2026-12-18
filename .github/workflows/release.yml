@@ -52,14 +52,14 @@ jobs:
         run: ./gradlew assembleRelease
 
       - name: Stage APK asset
-        run: cp app/build/outputs/apk/release/app-release.apk karoo-light-controller.apk
+        run: cp app/build/outputs/apk/release/app-release.apk karoo-lightcontrol.apk
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          files: karoo-light-controller.apk
+          files: karoo-lightcontrol.apk
           prerelease: ${{ contains(steps.version.outputs.version, '-') }}
           make_latest: ${{ !contains(steps.version.outputs.version, '-') }}
           generate_release_notes: true

@@ -1,11 +1,11 @@
 {
-    "label": "KarooFireFly",
-    "packageName": "io.github.szaffarano.karoofirefly",
-    "iconUrl": "https://raw.githubusercontent.com/szaffarano/karoofirefly/main/docs/ic_firefly.svg",
-    "latestApkUrl": "https://github.com/szaffarano/karoofirefly/releases/latest/download/karoo-light-controller.apk",
-    "latestVersion": "0.7.2",
-    "latestVersionCode": 167,
-    "developer": "Sebasti\u00e1n Zaffarano",
-    "description": "Automatic smart bike light control based on time of day and ambient light. Supports ANT+ lights (via Karoo pairing) and Magicshine BLE lights (via Bluetooth). Per-light configuration with protocol-specific modes, time-based and ambient light sensor automation, radar warn flash for rear lights, zone change notifications, and manual override via BonusActions.",
-    "releaseNotes": "- Fix ANT+ light control on the latest Karoo firmware (12 Nov 2026), which blocked access to the sensor service.\n- Improve the Light Battery data field: show a consistent battery percentage for both ANT+ and BLE lights, add a field header, and label each light by name/manufacturer."
+    "label": "Karoo LightControl",
+    "packageName": "io.github.eduferro26.karoolightcontrol",
+    "iconUrl": "https://raw.githubusercontent.com/eduferro26/karoo-lightcontrol-by-claude/main/docs/ic_firefly.svg",
+    "latestApkUrl": "https://github.com/eduferro26/karoo-lightcontrol-by-claude/releases/latest/download/karoo-lightcontrol.apk",
+    "latestVersion": "0.8.0",
+    "latestVersionCode": 200,
+    "developer": "eduferro26 (based on KarooFireFly by derstrassi / szaffarano)",
+    "description": "Automatic ANT+ and Bluetooth bike light control for Karoo, based on time of day, ambient light and radar. Includes a per-light connection test.",
+    "releaseNotes": "- Fork of KarooFireFly 0.7.2.\n- ANT+ lights get their mode again when they (re)connect.\n- SensorService calls no longer run on the UI thread and time out instead of hanging.\n- Connection status and a Test button for every light in the pairing list."
 }

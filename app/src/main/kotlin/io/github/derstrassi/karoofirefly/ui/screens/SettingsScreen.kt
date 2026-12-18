@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -40,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.derstrassi.karoofirefly.BuildConfig
 import io.github.derstrassi.karoofirefly.DiscoveredLight
+import io.github.derstrassi.karoofirefly.LightTestResult
+import io.github.derstrassi.karoofirefly.karoo.AntLinkStatus
 import io.github.derstrassi.karoofirefly.R
 import io.github.derstrassi.karoofirefly.data.LightAssignment
 import io.github.derstrassi.karoofirefly.data.LightControlMode
@@ -59,6 +63,9 @@ fun SettingsScreen(
     onUpdateAssignment: (String, LightAssignment?) -> Unit = { _, _ -> },
     onDeleteLight: (DiscoveredLight) -> Unit = {},
     onTestMode: (String, String) -> Unit = { _, _ -> },
+    antStatus: AntLinkStatus = AntLinkStatus.Idle,
+    testResults: Map<String, LightTestResult> = emptyMap(),
+    onTestLight: (DiscoveredLight) -> Unit = {},
 ) {
     var dawnOffset by remember(settings) { mutableFloatStateOf(settings.dawnOffsetMinutes.toFloat()) }
     var duskOffset by remember(settings) { mutableFloatStateOf(settings.duskOffsetMinutes.toFloat()) }
@@ -116,6 +123,7 @@ fun SettingsScreen(
 
         // Connected Lights
         Text("Connected Lights", style = MaterialTheme.typography.titleSmall)
+        AntStatusLine(antStatus)
         Spacer(modifier = Modifier.height(8.dp))
 
         var selectedLight by remember { mutableStateOf<DiscoveredLight?>(null) }
@@ -153,6 +161,8 @@ fun SettingsScreen(
                     light = light,
                     role = assignment?.role,
                     onClick = { selectedLight = light },
+                    testResult = testResults[light.id],
+                    onTest = { onTestLight(light) },
                 )
                 if (index < allLights.lastIndex) {
                     Spacer(modifier = Modifier.height(4.dp))
@@ -444,11 +454,43 @@ private fun ProtocolBadge(protocol: LightProtocol) {
     }
 }
 
+/** One line telling the rider whether the ANT+ link to Karoo's sensor service works. */
+@Composable
+private fun AntStatusLine(status: AntLinkStatus) {
+    val (text, color) =
+        when (status) {
+            AntLinkStatus.Idle -> "ANT+: en reposo" to MaterialTheme.colorScheme.onSurfaceVariant
+            AntLinkStatus.Connecting -> "ANT+: conectando con Karoo…" to MaterialTheme.colorScheme.onSurfaceVariant
+            AntLinkStatus.Ready -> "ANT+: conexión con Karoo OK" to Color(0xFF2E7D32)
+            is AntLinkStatus.Error -> "ANT+: ${status.message}" to MaterialTheme.colorScheme.error
+        }
+    Text(text, style = MaterialTheme.typography.bodySmall, color = color)
+}
+
+@Composable
+private fun TestResultText(result: LightTestResult) {
+    val color =
+        when (result.state) {
+            LightTestResult.State.RUNNING -> MaterialTheme.colorScheme.onSurfaceVariant
+            LightTestResult.State.OK -> Color(0xFF2E7D32)
+            LightTestResult.State.WARNING -> Color(0xFFB26A00)
+            LightTestResult.State.FAILED -> MaterialTheme.colorScheme.error
+        }
+    Text(
+        result.message,
+        style = MaterialTheme.typography.bodySmall,
+        color = color,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    )
+}
+
 @Composable
 private fun LightRow(
     light: DiscoveredLight,
     role: LightRole?,
     onClick: () -> Unit,
+    testResult: LightTestResult? = null,
+    onTest: () -> Unit = {},
 ) {
     val isConfigured = role != null
     val alpha = if (light.connected || !isConfigured) 1f else 0.4f
@@ -507,5 +549,15 @@ private fun LightRow(
             style = MaterialTheme.typography.bodySmall,
             color = statusColor,
         )
+        Spacer(modifier = Modifier.size(8.dp))
+        OutlinedButton(
+            onClick = onTest,
+            enabled = testResult?.state != LightTestResult.State.RUNNING,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            modifier = Modifier.height(32.dp),
+        ) {
+            Text("Probar", fontSize = 12.sp)
+        }
     }
+    testResult?.let { TestResultText(it) }
 }

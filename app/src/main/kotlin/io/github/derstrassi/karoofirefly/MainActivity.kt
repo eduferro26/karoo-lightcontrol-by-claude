@@ -89,12 +89,23 @@ class MainActivity : ComponentActivity() {
                 val settings by repository.settingsFlow.collectAsState(initial = LightControllerSettings())
 
                 val luxValue by luxFlow.collectAsState(initial = initialLux)
+                val ext = KarooLightControllerExtension.getInstance()
                 val lights =
-                    KarooLightControllerExtension
-                        .getInstance()
+                    ext
                         ?.discoveredLights
                         ?.collectAsState(initial = emptyList())
                         ?.value ?: emptyList()
+                val antStatus =
+                    ext
+                        ?.lightControl
+                        ?.status
+                        ?.collectAsState()
+                        ?.value ?: io.github.derstrassi.karoofirefly.karoo.AntLinkStatus.Idle
+                val testResults =
+                    ext
+                        ?.testResults
+                        ?.collectAsState()
+                        ?.value ?: emptyMap()
 
                 SettingsScreen(
                     settings = settings,
@@ -143,6 +154,11 @@ class MainActivity : ComponentActivity() {
                     },
                     onTestMode = { deviceId, modeName ->
                         KarooLightControllerExtension.getInstance()?.testMode(deviceId, modeName)
+                    },
+                    antStatus = antStatus,
+                    testResults = testResults,
+                    onTestLight = { light ->
+                        KarooLightControllerExtension.getInstance()?.testLight(light)
                     },
                 )
             }

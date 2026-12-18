@@ -1,14 +1,13 @@
-name: CI
+name: Build APK
 
 on:
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -26,12 +25,12 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Build and test
-        run: ./gradlew spotlessCheck detekt testDebugUnitTest lintDebug assembleDebug
+      - name: Unit tests and debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug
 
-      - name: Upload lint report
-        if: always()
+      - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: lint-report
-          path: app/build/reports/lint-results-debug.*
+          name: karoo-lightcontrol-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

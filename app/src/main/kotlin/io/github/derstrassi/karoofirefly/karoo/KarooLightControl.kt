@@ -18,6 +18,27 @@ import kotlinx.coroutines.flow.update
 import timber.log.Timber
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+
+/** Health of the link to Karoo's SensorService, shown in the settings UI. */
+sealed interface AntLinkStatus {
+    /** Not bound (no ride and settings closed). */
+    data object Idle : AntLinkStatus
+
+    /** bindService() issued, waiting for SensorService / light-command binder. */
+    data object Connecting : AntLinkStatus
+
+    /** Light-command session available; commands can be sent. */
+    data object Ready : AntLinkStatus
+
+    /** Something failed; [message] is user-facing (Spanish). */
+    data class Error(
+        val message: String,
+    ) : AntLinkStatus
+}
 
 class KarooLightControl(
     private val context: Context,
@@ -48,6 +69,68 @@ class KarooLightControl(
 
         private const val PREFS_NAME = "karoo_light_control"
         private const val PREF_TX_SHIFT = "sensor_service_tx_shift"
+
+        /** Max time to wait for onServiceConnected after bindService(). */
+        private const val BIND_TIMEOUT_MS = 10_000L
+
+        /** Max time a single SensorService binder transaction may take before we give up on it. */
+        private const val TRANSACTION_TIMEOUT_MS = 5_000L
+    }
+
+    private val _status = MutableStateFlow<AntLinkStatus>(AntLinkStatus.Idle)
+
+    /** Current state of the SensorService link, for the UI. */
+    val status: StateFlow<AntLinkStatus> = _status
+
+    private val _reportedModes = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Last mode each light reported back through LightParameters (Karoo mode name). */
+    val reportedModes: StateFlow<Map<String, String>> = _reportedModes
+
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val bindTimeout =
+        Runnable {
+            if (bindRequested && lightCmdBinder == null && _status.value == AntLinkStatus.Connecting) {
+                Timber.e("$TAG: SensorService did not answer within ${BIND_TIMEOUT_MS}ms")
+                _status.value =
+                    AntLinkStatus.Error(
+                        "El servicio de sensores de Karoo no responde. Reinicia la Karoo y vuelve a probar.",
+                    )
+            }
+        }
+
+    // Raw binder transactions run here so a transaction that never returns cannot freeze the
+    // caller: callers wait at most TRANSACTION_TIMEOUT_MS and then abandon this thread.
+    @Volatile private var binderExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+
+    /**
+     * Runs [block] (which performs a binder transaction) on [binderExecutor] and waits for it with
+     * a timeout. Returns null on timeout or exception. Must be called from [serviceExecutor], never
+     * from the main thread.
+     */
+    private fun <T> callBinder(
+        label: String,
+        block: () -> T,
+    ): Result<T> {
+        val future = binderExecutor.submit<T> { block() }
+        return try {
+            Result.success(future.get(TRANSACTION_TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        } catch (e: TimeoutException) {
+            Timber.e("$TAG: $label timed out after ${TRANSACTION_TIMEOUT_MS}ms — SensorService is stuck")
+            future.cancel(true)
+            // The stuck thread cannot be interrupted out of a binder call; replace it so later
+            // commands are not queued behind it forever.
+            binderExecutor.shutdownNow()
+            binderExecutor = Executors.newSingleThreadExecutor()
+            _status.value =
+                AntLinkStatus.Error("Karoo no responde al enviar órdenes a las luces ($label).")
+            Result.failure(e)
+        } catch (e: java.util.concurrent.ExecutionException) {
+            Result.failure(e.cause ?: e)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            Result.failure(e)
+        }
     }
 
     private var sensorBinder: IBinder? = null
@@ -90,12 +173,24 @@ class KarooLightControl(
             ) {
                 sensorBinder = service
                 isBound = true
+                mainHandler.removeCallbacks(bindTimeout)
                 Timber.d("$TAG: Connected to SensorService")
                 if (service != null) {
                     serviceExecutor.execute {
                         resolveSensorServiceTransactions(service)
+                        if (lightCmdBinder == null) {
+                            if (_status.value !is AntLinkStatus.Error) {
+                                _status.value =
+                                    AntLinkStatus.Error(
+                                        "Esta versión del firmware de Karoo no expone el control de luces ANT+.",
+                                    )
+                            }
+                            return@execute
+                        }
                         prepareLightControl()
                     }
+                } else {
+                    _status.value = AntLinkStatus.Error("Karoo devolvió una conexión vacía al servicio de sensores.")
                 }
             }
 
@@ -107,7 +202,19 @@ class KarooLightControl(
                 isBound = false
                 bindRequested = false
                 registeredListeners.clear()
+                _status.value = AntLinkStatus.Error("Se perdió la conexión con el servicio de sensores de Karoo.")
                 Timber.d("$TAG: Disconnected from SensorService")
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                Timber.e("$TAG: SensorService binding died")
+                _status.value = AntLinkStatus.Error("La conexión con el servicio de sensores de Karoo se cayó.")
+            }
+
+            override fun onNullBinding(name: ComponentName?) {
+                Timber.e("$TAG: SensorService refused binding (null binding)")
+                mainHandler.removeCallbacks(bindTimeout)
+                _status.value = AntLinkStatus.Error("Karoo rechaza la conexión con el servicio de sensores.")
             }
         }
 
@@ -158,6 +265,11 @@ class KarooLightControl(
      * different interface — yields null.
      */
     private fun probeLightCommandBinder(
+        service: IBinder,
+        code: Int,
+    ): IBinder? = callBinder("probe TX $code") { probeLightCommandBinderBlocking(service, code) }.getOrNull()
+
+    private fun probeLightCommandBinderBlocking(
         service: IBinder,
         code: Int,
     ): IBinder? {
@@ -218,12 +330,15 @@ class KarooLightControl(
             }
 
         lightModeReady = true
+        _status.value = AntLinkStatus.Ready
         Timber.d("$TAG: Light control ready")
 
-        pendingRegistrations.toList().forEach { registerConnectionState(it) }
+        val pendingConn = pendingRegistrations.toList()
         pendingRegistrations.clear()
-        pendingLightParamRegistrations.toList().forEach { registerForLightParameters(it) }
+        pendingConn.forEach { registerConnectionStateBlocking(it) }
+        val pendingParams = pendingLightParamRegistrations.toList()
         pendingLightParamRegistrations.clear()
+        pendingParams.forEach { registerForLightParametersBlocking(it) }
         onServiceReady?.invoke()
     }
 
@@ -293,11 +408,27 @@ class KarooLightControl(
                     )
             }
         try {
-            context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+            _status.value = AntLinkStatus.Connecting
+            val accepted = context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+            if (!accepted) {
+                // Android refused outright (service missing or not allowed). Without this check the
+                // app would wait forever for onServiceConnected — the "hang" users reported.
+                Timber.e("$TAG: bindService() returned false")
+                try {
+                    context.unbindService(serviceConnection)
+                } catch (_: Exception) {
+                }
+                _status.value =
+                    AntLinkStatus.Error("Karoo no permite conectar con su servicio de sensores (bindService rechazado).")
+                return
+            }
             bindRequested = true
+            mainHandler.removeCallbacks(bindTimeout)
+            mainHandler.postDelayed(bindTimeout, BIND_TIMEOUT_MS)
             Timber.d("$TAG: Binding to SensorService")
         } catch (e: Exception) {
             Timber.e(e, "$TAG: Failed to bind")
+            _status.value = AntLinkStatus.Error("No se pudo conectar con Karoo: ${e.javaClass.simpleName}")
         }
     }
 
@@ -315,17 +446,36 @@ class KarooLightControl(
             context.unbindService(serviceConnection)
         } catch (_: Exception) {
         }
+        mainHandler.removeCallbacks(bindTimeout)
         bindRequested = false
         isBound = false
         sensorBinder = null
         lightCmdBinder = null
+        lightModeReady = false
         registeredListeners.clear()
         pendingRegistrations.clear()
         pendingLightParamRegistrations.clear()
+        _status.value = AntLinkStatus.Idle
         Timber.d("$TAG: Released SensorService light control")
     }
 
-    fun setLightMode(
+    /**
+     * Sends [modeName] to [deviceId] off the caller's thread (in order with every other
+     * SensorService call) and reports the outcome on [onResult], also off the main thread.
+     */
+    fun setLightModeAsync(
+        deviceId: String,
+        modeName: String,
+        onResult: ((Boolean) -> Unit)? = null,
+    ) {
+        serviceExecutor.execute {
+            val ok = setLightMode(deviceId, modeName)
+            onResult?.invoke(ok)
+        }
+    }
+
+    /** Must run on [serviceExecutor] (or another non-main thread). */
+    private fun setLightMode(
         deviceId: String,
         modeName: String,
     ): Boolean {
@@ -348,6 +498,28 @@ class KarooLightControl(
                 return false
             }
 
+        val result =
+            callBinder("setLightMode") {
+                transactSetLightMode(binder, deviceId, lightMode)
+            }
+        return result.fold(
+            onSuccess = {
+                Timber.d("$TAG: setLightMode($deviceId, $modeName) OK")
+                if (_status.value is AntLinkStatus.Error && lightCmdBinder != null) _status.value = AntLinkStatus.Ready
+                true
+            },
+            onFailure = { e ->
+                Timber.e(e, "$TAG: setLightMode($deviceId, $modeName) failed")
+                false
+            },
+        )
+    }
+
+    private fun transactSetLightMode(
+        binder: IBinder,
+        deviceId: String,
+        lightMode: Parcelable,
+    ) {
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         try {
@@ -368,25 +540,26 @@ class KarooLightControl(
 
             binder.transact(TX_SET_LIGHT_MODE, data, reply, 0)
             reply.readException()
-            Timber.d("$TAG: setLightMode($deviceId, $modeName) OK")
-            return true
-        } catch (e: Exception) {
-            Timber.e(e, "$TAG: setLightMode($deviceId, $modeName) failed")
-            return false
         } finally {
             data.recycle()
             reply.recycle()
         }
     }
 
+    /** Fire-and-forget; never blocks the caller (which is often the main thread). */
     override fun setMode(
         deviceId: String,
         modeName: String,
     ) {
-        setLightMode(deviceId, modeName)
+        setLightModeAsync(deviceId, modeName)
     }
 
+    /** Registers for per-light parameters (supported modes, current mode). Never blocks the caller. */
     fun registerForLightParameters(deviceId: String) {
+        serviceExecutor.execute { registerForLightParametersBlocking(deviceId) }
+    }
+
+    private fun registerForLightParametersBlocking(deviceId: String) {
         val binder = lightCmdBinder
         val creator = deviceCreator
         if (binder == null || creator == null) {
@@ -447,8 +620,10 @@ class KarooLightControl(
             callData.writeInt(1)
             device.writeToParcel(callData, 0)
             callData.writeStrongBinder(listenerBinder)
-            binder.transact(TX_REGISTER_LIGHT_PARAMS, callData, callReply, 0)
-            callReply.readException()
+            callBinder("registerLightParameters") {
+                binder.transact(TX_REGISTER_LIGHT_PARAMS, callData, callReply, 0)
+                callReply.readException()
+            }.getOrThrow()
             registeredListeners.add(listenerId)
             Timber.d("$TAG: Registered light parameters listener for $deviceId")
         } catch (e: Exception) {
@@ -484,6 +659,10 @@ class KarooLightControl(
                     }
                 }
 
+                if (modeName != null && modeName != "UNKNOWN") {
+                    _reportedModes.update { it + (deviceId to modeName) }
+                }
+
                 if (modes.isNotEmpty()) {
                     modes.add("OFF")
                     val existing = _supportedModes.value[deviceId]
@@ -502,7 +681,12 @@ class KarooLightControl(
         }
     }
 
+    /** Registers for a light's connection state. Never blocks the caller. */
     fun registerConnectionState(deviceId: String) {
+        serviceExecutor.execute { registerConnectionStateBlocking(deviceId) }
+    }
+
+    private fun registerConnectionStateBlocking(deviceId: String) {
         val binder = sensorBinder
         val creator = deviceCreator
         val txRegister = txRegisterDeviceConnection
@@ -582,8 +766,10 @@ class KarooLightControl(
             callData.writeInt(1)
             device.writeToParcel(callData, 0)
             callData.writeStrongBinder(listenerBinder)
-            binder.transact(txRegister, callData, callReply, 0)
-            callReply.readException()
+            callBinder("registerDeviceConnection") {
+                binder.transact(txRegister, callData, callReply, 0)
+                callReply.readException()
+            }.getOrThrow()
             registeredListeners.add(listenerId)
             Timber.d("$TAG: Registered connection state listener for $deviceId")
         } catch (e: Exception) {
@@ -595,6 +781,10 @@ class KarooLightControl(
     }
 
     fun unregisterConnectionState(deviceId: String) {
+        serviceExecutor.execute { unregisterConnectionStateBlocking(deviceId) }
+    }
+
+    private fun unregisterConnectionStateBlocking(deviceId: String) {
         val binder = sensorBinder ?: return
         val txUnregister = txUnregisterDeviceConnection ?: return
         val listenerId = if (deviceId.startsWith("light-conn-")) deviceId else "light-conn-$deviceId"
@@ -605,8 +795,10 @@ class KarooLightControl(
         try {
             data.writeInterfaceToken(SENSOR_DESCRIPTOR)
             data.writeString(listenerId)
-            binder.transact(txUnregister, data, reply, 0)
-            reply.readException()
+            callBinder("unregisterDeviceConnection") {
+                binder.transact(txUnregister, data, reply, 0)
+                reply.readException()
+            }.getOrThrow()
             registeredListeners.remove(listenerId)
         } catch (e: Exception) {
             Timber.e(e, "$TAG: Failed to unregister connection state for $listenerId")

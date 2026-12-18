@@ -32,11 +32,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "io.github.szaffarano.karoofirefly"
+        applicationId = "io.github.eduferro26.karoolightcontrol"
         minSdk = 24
         targetSdk = 35
-        versionCode = 167
-        versionName = "0.7.2"
+        versionCode = 200
+        versionName = "0.8.0"
         buildConfigField("String", "GIT_SHA", "\"${gitShortSha()}\"")
     }
 
@@ -120,7 +120,7 @@ tasks.register("generateManifest") {
         json["latestVersion"] = android.defaultConfig.versionName
         json["latestVersionCode"] = android.defaultConfig.versionCode
         json["latestApkUrl"] =
-            "https://github.com/szaffarano/karoofirefly/releases/latest/download/karoo-light-controller.apk"
+            "https://github.com/eduferro26/karoo-lightcontrol-by-claude/releases/latest/download/karoo-lightcontrol.apk"
         System.getenv("RELEASE_NOTES")?.takeIf { it.isNotBlank() }?.let { json["releaseNotes"] = it }
         manifestFile.writeText(groovy.json.JsonBuilder(json).toPrettyString() + "\n")
     }

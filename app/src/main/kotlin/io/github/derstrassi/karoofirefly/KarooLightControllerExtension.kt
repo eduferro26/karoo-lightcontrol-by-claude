@@ -13,6 +13,7 @@ import io.github.derstrassi.karoofirefly.datatypes.ModeSwitchDataType
 import io.github.derstrassi.karoofirefly.engine.AmbientLightSensor
 import io.github.derstrassi.karoofirefly.engine.LightControlEngine
 import io.github.derstrassi.karoofirefly.engine.TimeBasedController
+import io.github.derstrassi.karoofirefly.karoo.AntLinkStatus
 import io.github.derstrassi.karoofirefly.karoo.KarooLightControl
 import io.github.derstrassi.karoofirefly.light.LightController
 import io.hammerhead.karooext.KarooSystemService
@@ -35,8 +36,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
+import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.milliseconds
 
 data class DiscoveredLight(
@@ -50,9 +55,20 @@ data class DiscoveredLight(
     val temperature: Int? = null,
 )
 
-class KarooLightControllerExtension : KarooExtension("karoo-light-controller", BuildConfig.VERSION_NAME) {
+/** Outcome of the per-light "Probar" (test) button in the pairing list. */
+data class LightTestResult(
+    val state: State,
+    val message: String,
+) {
+    enum class State { RUNNING, OK, WARNING, FAILED }
+}
+
+class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", BuildConfig.VERSION_NAME) {
     companion object {
         const val TAG = "LightController"
+        private const val TEST_ON_MS = 5_000L
+        private const val TEST_READY_TIMEOUT_MS = 15_000L
+        private const val TEST_CONFIRM_TIMEOUT_MS = 4_000L
         private const val BIKE_LIGHT_DATA_TYPE = "TYPE_BIKE_LIGHT_ID"
         private const val DEVICE_TYPE_BIKE_LIGHT = 35
 
@@ -79,6 +95,11 @@ class KarooLightControllerExtension : KarooExtension("karoo-light-controller", B
     private val antLights = MutableStateFlow<List<DiscoveredLight>>(emptyList())
     private val _discoveredLights = MutableStateFlow<List<DiscoveredLight>>(emptyList())
     val discoveredLights: StateFlow<List<DiscoveredLight>> = _discoveredLights
+
+    private val _testResults = MutableStateFlow<Map<String, LightTestResult>>(emptyMap())
+
+    /** Latest test outcome per light id, for the pairing list. */
+    val testResults: StateFlow<Map<String, LightTestResult>> = _testResults
 
     private var savedDevicesConsumerId: String? = null
     private var radarConsumerId: String? = null
@@ -187,6 +208,22 @@ class KarooLightControllerExtension : KarooExtension("karoo-light-controller", B
             engine.activeZone.value?.let { zone -> engine.onApplyZone?.invoke(zone) }
         }
 
+        // Karoo often finds ANT+ lights 10-30 s after the ride starts. A mode sent before that is
+        // lost, and the engine only re-sends on a zone change, so the light stayed in whatever
+        // state Karoo or the rider left it. Re-apply the zone whenever a light becomes CONNECTED.
+        extensionScope.launch {
+            var previous = emptyMap<String, String>()
+            lightControl.connectionStates.collect { states ->
+                for ((id, state) in states) {
+                    if (state == "CONNECTED" && previous[id] != "CONNECTED") {
+                        Timber.d("$TAG: ANT+ light $id connected, re-applying active zone")
+                        engine.reapplyActiveZone(id)
+                    }
+                }
+                previous = states
+            }
+        }
+
         karooSystem.connect { connected ->
             Timber.d("$TAG: Karoo system connected=$connected")
             if (connected) {
@@ -272,6 +309,147 @@ class KarooLightControllerExtension : KarooExtension("karoo-light-controller", B
             lightControllers[assignment.protocol]?.setMode(deviceId, modeName)
             kotlinx.coroutines.delay(3000.milliseconds)
             lightControllers[assignment.protocol]?.setMode(deviceId, "OFF")
+        }
+    }
+
+    /**
+     * Pairing-list "Probar" button: turns [light] on in a clearly visible mode for a few seconds
+     * and reports whether the command went through. Works whether or not the light is configured.
+     */
+    fun testLight(light: DiscoveredLight) {
+        if (_testResults.value[light.id]?.state == LightTestResult.State.RUNNING) return
+        extensionScope.launch {
+            setTestResult(light.id, LightTestResult.State.RUNNING, "Probando…")
+            val result =
+                try {
+                    when (light.protocol) {
+                        LightProtocol.ANT_PLUS -> testAntLight(light)
+                        LightProtocol.BLE, LightProtocol.IGPSPORT -> testBleLight(light)
+                    }
+                } catch (e: Exception) {
+                    Timber.e(e, "$TAG: test of ${light.id} failed")
+                    LightTestResult(LightTestResult.State.FAILED, "Error inesperado: ${e.javaClass.simpleName}")
+                }
+            _testResults.update { it + (light.id to result) }
+        }
+    }
+
+    private fun setTestResult(
+        id: String,
+        state: LightTestResult.State,
+        message: String,
+    ) {
+        _testResults.update { it + (id to LightTestResult(state, message)) }
+    }
+
+    /** A mode that is easy to spot: a flash if the light has one, else any non-OFF mode. */
+    private fun pickTestMode(light: DiscoveredLight): String? {
+        val modes =
+            modeProviderFor(light.protocol, light.id)
+                .availableModes()
+                .map { it.id }
+                .filter { !it.equals("OFF", ignoreCase = true) }
+        return modes.firstOrNull { it == "FAST_FLASH" }
+            ?: modes.firstOrNull { it == "SLOW_FLASH" }
+            ?: modes.firstOrNull { it.contains("FLASH", ignoreCase = true) }
+            ?: modes.firstOrNull()
+    }
+
+    private suspend fun sendAnt(
+        id: String,
+        mode: String,
+    ): Boolean =
+        suspendCancellableCoroutine { cont ->
+            lightControl.setLightModeAsync(id, mode) { ok -> if (cont.isActive) cont.resume(ok) }
+        }
+
+    @Suppress("ReturnCount")
+    private suspend fun testAntLight(light: DiscoveredLight): LightTestResult {
+        lightControl.bind()
+        val status =
+            withTimeoutOrNull(TEST_READY_TIMEOUT_MS) {
+                lightControl.status.first { it is AntLinkStatus.Ready || it is AntLinkStatus.Error }
+            }
+        when (status) {
+            null -> {
+                return LightTestResult(
+                    LightTestResult.State.FAILED,
+                    "Karoo no respondió en ${TEST_READY_TIMEOUT_MS / 1000} s. Reinicia la Karoo y vuelve a probar.",
+                )
+            }
+
+            is AntLinkStatus.Error -> {
+                return LightTestResult(LightTestResult.State.FAILED, status.message)
+            }
+
+            else -> {}
+        }
+
+        val mode =
+            pickTestMode(light)
+                ?: return LightTestResult(LightTestResult.State.FAILED, "La luz no informa de ningún modo.")
+        val connState = lightControl.connectionStates.value[light.id]
+
+        if (!sendAnt(light.id, mode)) {
+            return LightTestResult(
+                LightTestResult.State.FAILED,
+                "Karoo no aceptó la orden. Mira el estado de conexión arriba.",
+            )
+        }
+        val confirmed =
+            withTimeoutOrNull(TEST_CONFIRM_TIMEOUT_MS) {
+                lightControl.reportedModes.first { it[light.id] == mode }
+            } != null
+        kotlinx.coroutines.delay(TEST_ON_MS.milliseconds)
+        restoreAfterTest(light)
+
+        return when {
+            confirmed -> {
+                LightTestResult(LightTestResult.State.OK, "OK: la luz confirmó el modo $mode.")
+            }
+
+            connState != null && connState != "CONNECTED" -> {
+                LightTestResult(
+                    LightTestResult.State.FAILED,
+                    "Orden enviada, pero Karoo ve la luz como $connState. Enciéndela y espera a que Karoo la detecte.",
+                )
+            }
+
+            else -> {
+                LightTestResult(
+                    LightTestResult.State.WARNING,
+                    "Orden enviada ($mode). Si la luz ha parpadeado, funciona (la luz no confirmó el cambio).",
+                )
+            }
+        }
+    }
+
+    private suspend fun testBleLight(light: DiscoveredLight): LightTestResult {
+        if (!light.connected) {
+            return LightTestResult(
+                LightTestResult.State.FAILED,
+                "No conectada por Bluetooth. Enciéndela cerca de la Karoo y espera unos segundos.",
+            )
+        }
+        val mode =
+            pickTestMode(light)
+                ?: return LightTestResult(LightTestResult.State.FAILED, "No hay modos disponibles.")
+        lightControllers[light.protocol]?.setMode(light.id, mode)
+        kotlinx.coroutines.delay(TEST_ON_MS.milliseconds)
+        restoreAfterTest(light)
+        return LightTestResult(
+            LightTestResult.State.WARNING,
+            "Orden enviada ($mode). Si la luz se ha encendido, funciona.",
+        )
+    }
+
+    /** After a test, put the light back where the engine wants it (or off). */
+    private fun restoreAfterTest(light: DiscoveredLight) {
+        val assigned = engine.settings.lightAssignments.any { it.deviceId == light.id }
+        if (assigned && engine.hasEverAppliedZone) {
+            engine.reapplyActiveZone(light.id)
+        } else {
+            lightControllers[light.protocol]?.setMode(light.id, "OFF")
         }
     }
 

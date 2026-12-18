@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">KarooFireFly</string>
+    <string name="app_name">Karoo LightControl</string>
     <string name="light_status">Light Status</string>
     <string name="light_status_desc">Shows current light mode and battery</string>
     <string name="light_battery">Light Battery</string>

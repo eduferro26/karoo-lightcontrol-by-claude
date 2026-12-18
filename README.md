@@ -1,21 +1,33 @@
-<p align="center">
-  <img src="docs/ic_firefly.svg" width="96" height="96" alt="KarooFireFly icon">
-</p>
+# Karoo LightControl
 
-# KarooFireFly
+Control automático de luces ANT+ y Bluetooth para Hammerhead Karoo.
 
-ANT+ & Bluetooth Smart Bike Light Controller for Hammerhead Karoo 3.
+Basado en [KarooFireFly](https://github.com/szaffarano/karoofirefly) (derstrassi / szaffarano, licencia MIT),
+versión 0.7.2. Se instala como una app aparte (`io.github.eduferro26.karoolightcontrol`).
+**Desinstala KarooFireFly antes de instalar esta**: las dos compiten por el control de las luces.
 
-> **Note: This is a maintenance fork**
->
-> This repository is a fork of [derstrassi/karoofirefly](https://github.com/derstrassi/karoofirefly),
-> created because upstream has become inactive and the ANT+ light connection broke after Karoo OS
-> 1.663.2548 (15 Oct 2026). This fork carries the fix that detects the SensorService AIDL
-> transaction codes at runtime so ANT+ lights keep working on current firmware.
+## Cambios respecto a KarooFireFly
 
-> **Early Development / Use at Your Own Risk**
->
-> This extension uses an undocumented internal Karoo API that may break with firmware updates. Use at your own risk.
+- **Ya no se queda colgada:** todas las llamadas al servicio de sensores de Karoo van en un hilo
+  aparte con tiempo límite (5 s por orden, 10 s para conectar). Si Karoo no responde, la pantalla lo dice
+  en vez de quedarse esperando.
+- **Estado de conexión visible:** bajo "Connected Lights" aparece `ANT+: conexión con Karoo OK`, o el error concreto.
+- **Botón "Probar" en cada luz** de la lista de vinculación, esté configurada o no: pone la luz en
+  modo parpadeo 5 s y luego la devuelve a su estado. Indica si la luz confirmó el cambio.
+- **Las luces ANT+ reciben su modo al conectarse:** Karoo suele tardar 10–30 s en encontrar las luces al
+  empezar la ruta; antes, el modo enviado se perdía y no se reenviaba hasta el siguiente cambio día/noche.
+
+## Instalación (sin saber de GitHub)
+
+1. En GitHub, pestaña **Actions** → la ejecución más reciente con ✅ → sección **Artifacts** →
+   descarga `karoo-lightcontrol-debug-apk` (es un .zip; dentro está `app-debug.apk`).
+2. Instala el APK en la Karoo (por ejemplo, con la app Hammerhead Companion o con `adb install app-debug.apk`).
+3. En la Karoo: Ajustes → Sensores → cada luz → **Auto Control: Off**.
+4. Abre Karoo LightControl, pulsa **Probar** en cada luz y comprueba que se enciende.
+
+---
+
+*Documentación original de KarooFireFly (en inglés):*
 
 ## Overview
 
