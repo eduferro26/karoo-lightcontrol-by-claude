@@ -3,8 +3,19 @@ package io.github.derstrassi.karoofirefly.ui.theme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,7 +55,7 @@ fun KarooTitleBar(title: String) {
     Column(modifier = Modifier.fillMaxWidth().background(KarooColors.Background)) {
         Text(
             title.uppercase(),
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 5.dp, start = 8.dp, end = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 2.dp, start = 8.dp, end = 8.dp),
             textAlign = TextAlign.Center,
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
@@ -72,12 +83,12 @@ fun KarooSectionHeader(
             Modifier
                 .fillMaxWidth()
                 .background(KarooColors.Band)
-                .padding(start = EdgePadding, end = EdgePadding, top = 26.dp, bottom = 10.dp),
+                .padding(start = 10.dp, end = EdgePadding, top = 22.dp, bottom = 14.dp),
     ) {
-        Text(title.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = KarooColors.Text)
+        Text(title.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KarooColors.Text)
         if (description != null) {
             Spacer(modifier = Modifier.height(8.dp))
-            Text(description, fontSize = 13.sp, color = KarooColors.TextSecondary, lineHeight = 17.sp)
+            Text(description, fontSize = 14.sp, color = KarooColors.TextSecondary, lineHeight = 17.sp)
         }
     }
     KarooDivider()
@@ -92,7 +103,7 @@ fun KarooDescription(
     Text(
         text,
         modifier = Modifier.fillMaxWidth().padding(horizontal = EdgePadding, vertical = 10.dp),
-        fontSize = 13.sp,
+        fontSize = 14.sp,
         lineHeight = 17.sp,
         color = color,
     )
@@ -119,10 +130,10 @@ fun KarooRow(
         modifier =
             modifier
                 .fillMaxWidth()
-                .heightIn(min = 53.dp)
+                .heightIn(min = 52.dp)
                 .background(KarooColors.Background)
                 .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-                .padding(start = EdgePadding, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = EdgePadding, end = 10.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -137,7 +148,7 @@ fun KarooRow(
         }
         if (value != null) {
             Spacer(modifier = Modifier.width(8.dp))
-            Text(value.uppercase(), fontSize = 15.sp, color = KarooColors.Text)
+            Text(value.uppercase(), fontSize = 13.sp, letterSpacing = 0.3.sp, color = KarooColors.Text)
         }
         trailing?.invoke()
     }
@@ -162,7 +173,7 @@ fun KarooToggleRow(
     )
 }
 
-/** Option in a radio list ("Fija máx.  ◉"), indented under its heading row, no divider. */
+/** Option in a radio list, as in Karoo's "Pantalla en reposo": ring on the left, label after it. */
 @Composable
 fun KarooRadioRow(
     label: String,
@@ -173,24 +184,176 @@ fun KarooRadioRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 40.dp)
+                .heightIn(min = 48.dp)
                 .clickable(onClick = onClick)
-                .padding(start = 32.dp, end = 22.dp),
+                .padding(start = 18.dp, end = EdgePadding),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label, fontSize = 14.sp, color = KarooColors.Text, modifier = Modifier.weight(1f))
         KarooRadio(selected)
+        Spacer(modifier = Modifier.width(15.dp))
+        Text(label, fontSize = 15.sp, color = KarooColors.Heading, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
 private fun KarooRadio(selected: Boolean) {
     Box(
-        modifier = Modifier.size(20.dp).border(1.5.dp, KarooColors.Text, CircleShape),
+        modifier =
+            Modifier.size(20.dp).border(
+                2.dp,
+                if (selected) KarooColors.Text else KarooColors.RadioOff,
+                CircleShape,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (selected) Box(modifier = Modifier.size(11.dp).background(KarooColors.Text, CircleShape))
+    }
+}
+
+/** Big setting heading with its icon ("☼ Brillo automático"), as on Karoo's display settings. */
+@Composable
+fun KarooHeading(
+    text: String,
+    icon: ImageVector? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = EdgePadding, end = EdgePadding, top = 22.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = KarooColors.Heading, modifier = Modifier.size(22.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        Text(text, fontSize = 20.sp, lineHeight = 24.sp, color = KarooColors.Heading)
+    }
+}
+
+/** Grey line between setting groups, inset like the text. */
+@Composable
+fun KarooInsetDivider() {
+    Box(
+        modifier =
+            Modifier
+                .padding(horizontal = EdgePadding, vertical = 10.dp)
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(KarooColors.Divider),
+    )
+}
+
+/**
+ * Karoo's segmented selector ("Apagado | Encendido", "Oscuro | Luz | Automático"): grey pill, the
+ * chosen option highlighted in slate.
+ */
+@Composable
+fun KarooSegmented(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .padding(horizontal = EdgePadding)
+                .fillMaxWidth()
+                .height(42.dp)
+                .background(KarooColors.Band, RoundedCornerShape(21.dp))
+                .padding(2.dp),
+    ) {
+        options.forEachIndexed { index, option ->
+            val selected = index == selectedIndex
+            Box(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(if (selected) KarooColors.Accent else Color.Transparent, RoundedCornerShape(19.dp))
+                        .clickable { if (!selected) onSelect(index) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(option, fontSize = 14.sp, color = KarooColors.Heading, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** On/off as Karoo shows it on a settings page: "Apagado | Encendido". */
+@Composable
+fun KarooOnOff(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    KarooSegmented(listOf("Apagado", "Encendido"), if (checked) 1 else 0) { onCheckedChange(it == 1) }
+}
+
+/** Karoo's slider ("Nivel de brillo"): grey rounded track, darker fill, big slate knob with an icon. */
+@Composable
+fun KarooSlider(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    icon: ImageVector,
+) {
+    val onChange by rememberUpdatedState(onValueChange)
+    val onFinished by rememberUpdatedState(onValueChangeFinished)
+    val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
+    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    BoxWithConstraints(modifier = Modifier.padding(horizontal = EdgePadding).fillMaxWidth().height(48.dp)) {
+        val density = LocalDensity.current
+        val widthPx = constraints.maxWidth.toFloat()
+        val thumbPx = with(density) { 48.dp.toPx() }
+        val travelPx = (widthPx - thumbPx).coerceAtLeast(1f)
+
+        fun valueAt(x: Float): Float = valueRange.start + ((x - thumbPx / 2f) / travelPx).coerceIn(0f, 1f) * span
+
+        val thumbOffsetPx = fraction * travelPx
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(widthPx) {
+                        detectTapGestures { offset ->
+                            onChange(valueAt(offset.x))
+                            onFinished()
+                        }
+                    }.pointerInput(widthPx) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = { onFinished() },
+                            onDragCancel = { onFinished() },
+                        ) { change, _ ->
+                            change.consume()
+                            onChange(valueAt(change.position.x))
+                        }
+                    },
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .background(KarooColors.Band, RoundedCornerShape(13.dp)),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .width(with(density) { (thumbOffsetPx + thumbPx / 2f).toDp() })
+                        .height(26.dp)
+                        .background(KarooColors.Divider, RoundedCornerShape(13.dp)),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .offset { IntOffset(thumbOffsetPx.roundToInt(), 0) }
+                        .size(48.dp)
+                        .background(KarooColors.Accent, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = KarooColors.Text, modifier = Modifier.size(24.dp))
+            }
+        }
     }
 }
 

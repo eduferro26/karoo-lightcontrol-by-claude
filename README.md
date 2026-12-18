@@ -17,6 +17,14 @@ versión 0.7.2. Se instala como una app aparte (`io.github.eduferro26.karoolight
 - **Las luces ANT+ reciben su modo al conectarse:** Karoo suele tardar 10–30 s en encontrar las luces al
   empezar la ruta; antes, el modo enviado se perdía y no se reenviaba hasta el siguiente cambio día/noche.
 
+## Novedades 0.14.0
+
+- Ajustes al estilo de la pantalla de Karoo: selector Apagado/Encendido, títulos grandes con icono y deslizador.
+- «Apagar en pausa» y «Sensor de luz» abren su propia página; «Mantener de noche» y el nivel de oscuridad quedan dentro.
+- La prueba de luz ya no añade texto en la lista: el icono ▶ se pone verde (bien), naranja (sin confirmar) o rojo (falla).
+- Posición de la luz con selector Ninguna/Delantera/Trasera y modos con botones de radio como los de Karoo.
+- Tamaños de letra, filas y barra de título ajustados a las medidas de Karoo.
+
 ## Novedades 0.13.0
 
 - Pantallas con el estilo de Karoo (medido de capturas reales): título centrado, bandas grises de sección,

@@ -26,6 +26,15 @@ object KarooColors {
 
     val Text = Color(0xFF000000)
 
+    /** Dark slate of the big setting headings and segmented-control labels ("Brillo automático"). */
+    val Heading = Color(0xFF1B2D2D)
+
+    /** Unselected radio ring. */
+    val RadioOff = Color(0xFF777777)
+
+    /** Test sent but not confirmed by the light. */
+    val Warning = Color(0xFFF5A623)
+
     /** Secondary / description text. */
     val TextSecondary = Color(0xFF7D7D7D)
 

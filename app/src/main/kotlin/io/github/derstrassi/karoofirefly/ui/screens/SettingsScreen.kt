@@ -27,12 +27,10 @@ import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,11 +53,17 @@ import io.github.derstrassi.karoofirefly.ui.theme.KarooBackButton
 import io.github.derstrassi.karoofirefly.ui.theme.KarooBackButtonClearance
 import io.github.derstrassi.karoofirefly.ui.theme.KarooColors
 import io.github.derstrassi.karoofirefly.ui.theme.KarooDescription
+import io.github.derstrassi.karoofirefly.ui.theme.KarooHeading
+import io.github.derstrassi.karoofirefly.ui.theme.KarooInsetDivider
+import io.github.derstrassi.karoofirefly.ui.theme.KarooOnOff
 import io.github.derstrassi.karoofirefly.ui.theme.KarooRadioRow
 import io.github.derstrassi.karoofirefly.ui.theme.KarooRow
+import io.github.derstrassi.karoofirefly.ui.theme.KarooSegmented
+import io.github.derstrassi.karoofirefly.ui.theme.KarooSlider
 import io.github.derstrassi.karoofirefly.ui.theme.KarooSectionHeader
 import io.github.derstrassi.karoofirefly.ui.theme.KarooStatusCard
 import io.github.derstrassi.karoofirefly.ui.theme.KarooTitleBar
+import kotlin.math.roundToInt
 import io.github.derstrassi.karoofirefly.ui.theme.KarooToggleRow
 
 /**
@@ -82,12 +86,22 @@ fun SettingsScreen(
 ) {
     val allLights = mergeSavedLights(settings, discoveredLights)
     var selectedId by remember { mutableStateOf<String?>(null) }
+    var subPage by remember { mutableStateOf<SubPage?>(null) }
     val selected = allLights.find { it.id == selectedId }
+    val onSubPage = selected != null || subPage != null
+    val closeSubPage = {
+        selectedId = null
+        subPage = null
+    }
 
-    BackHandler(enabled = selected != null) { selectedId = null }
+    BackHandler(enabled = onSubPage) { closeSubPage() }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (selected != null) {
+        if (subPage == SubPage.PAUSE) {
+            PausePage(settings, onSave)
+        } else if (subPage == SubPage.AMBIENT) {
+            AmbientPage(settings, currentLux, onSave)
+        } else if (selected != null) {
             LightPage(
                 light = selected,
                 assignment = settings.lightAssignments.find { it.deviceId == selected.id },
@@ -100,20 +114,22 @@ fun SettingsScreen(
             MainPage(
                 settings = settings,
                 lights = allLights,
-                currentLux = currentLux,
                 antStatus = antStatus,
                 testResults = testResults,
                 onSave = onSave,
                 onOpenLight = { selectedId = it.id },
+                onOpenSubPage = { subPage = it },
                 onTestLight = onTestLight,
             )
         }
         KarooBackButton(
-            onClick = { if (selected != null) selectedId = null else onBack() },
+            onClick = { if (onSubPage) closeSubPage() else onBack() },
             modifier = Modifier.align(Alignment.BottomStart),
         )
     }
 }
+
+private enum class SubPage { PAUSE, AMBIENT }
 
 /** Lights Karoo reports, plus configured ones Karoo currently does not list (shown disconnected). */
 private fun mergeSavedLights(
@@ -132,15 +148,13 @@ private fun mergeSavedLights(
 private fun MainPage(
     settings: LightControllerSettings,
     lights: List<DiscoveredLight>,
-    currentLux: Float,
     antStatus: AntLinkStatus,
     testResults: Map<String, LightTestResult>,
     onSave: (LightControllerSettings) -> Unit,
     onOpenLight: (DiscoveredLight) -> Unit,
+    onOpenSubPage: (SubPage) -> Unit,
     onTestLight: (DiscoveredLight) -> Unit,
 ) {
-    var nightThreshold by remember(settings) { mutableIntStateOf(settings.ambientNightThreshold) }
-
     Column(modifier = Modifier.fillMaxSize()) {
         KarooTitleBar("LightControl")
         Column(
@@ -169,65 +183,36 @@ private fun MainPage(
                 "Durante la actividad cada luz usa su modo de día o de noche según la hora.",
             )
             KarooToggleRow(
-                label = "Encender al iniciar actividad",
+                label = "Encender al iniciar",
                 checked = settings.autoOnWithRide,
                 onCheckedChange = { onSave(settings.copy(autoOnWithRide = it)) },
                 icon = Icons.Outlined.PowerSettingsNew,
             )
             KarooToggleRow(
-                label = "Apagar al terminar actividad",
+                label = "Apagar al terminar",
                 checked = settings.autoOffWithRide,
                 onCheckedChange = { onSave(settings.copy(autoOffWithRide = it)) },
                 icon = Icons.Outlined.PowerSettingsNew,
             )
-            KarooToggleRow(
+            // Rows with options of their own open a page, like Karoo's "Alertas de audio".
+            KarooRow(
                 label = "Apagar en pausa",
-                checked = settings.autoOffOnPause,
-                onCheckedChange = { onSave(settings.copy(autoOffOnPause = it)) },
                 icon = Icons.Outlined.Pause,
+                value = onOff(settings.autoOffOnPause),
+                onClick = { onOpenSubPage(SubPage.PAUSE) },
             )
-            if (settings.autoOffOnPause) {
-                KarooToggleRow(
-                    label = "Mantener encendidas de noche",
-                    checked = settings.keepLightsOnAtNightWhilePaused,
-                    onCheckedChange = { onSave(settings.copy(keepLightsOnAtNightWhilePaused = it)) },
-                    icon = Icons.Outlined.NightsStay,
-                )
-            }
             KarooToggleRow(
-                label = "Avisar al cambiar de modo",
+                label = "Avisar cambio de modo",
                 checked = settings.zoneNotificationsEnabled,
                 onCheckedChange = { onSave(settings.copy(zoneNotificationsEnabled = it)) },
                 icon = Icons.Outlined.NotificationsNone,
             )
-            KarooToggleRow(
-                label = "Sensor de luz ambiental",
-                subLabel = "Modo noche también con poca luz (túneles)",
-                checked = settings.useAmbientLight,
-                onCheckedChange = {
-                    onSave(settings.copy(lightControlMode = LightControlMode.fromFlags(true, it).name))
-                },
+            KarooRow(
+                label = "Sensor de luz",
                 icon = Icons.Outlined.BrightnessAuto,
+                value = onOff(settings.useAmbientLight),
+                onClick = { onOpenSubPage(SubPage.AMBIENT) },
             )
-            if (settings.useAmbientLight) {
-                KarooDescription("Luz actual: %.0f lux · modo noche por debajo de %d lux".format(currentLux, nightThreshold))
-                Slider(
-                    value = nightThreshold.toFloat(),
-                    onValueChange = { nightThreshold = it.toInt() },
-                    onValueChangeFinished = { onSave(settings.copy(ambientNightThreshold = nightThreshold)) },
-                    valueRange = 10f..500f,
-                    steps = 48,
-                    colors =
-                        SliderDefaults.colors(
-                            thumbColor = KarooColors.Accent,
-                            activeTrackColor = KarooColors.Accent,
-                            inactiveTrackColor = KarooColors.Band,
-                            activeTickColor = Color.Transparent,
-                            inactiveTickColor = Color.Transparent,
-                        ),
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-            }
 
             Spacer(modifier = Modifier.height(16.dp))
             Text(
@@ -236,6 +221,81 @@ private fun MainPage(
                 color = KarooColors.TextHint,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+private fun onOff(on: Boolean) = if (on) "Encendido" else "Apagado"
+
+/** Scrolling page with a title, used by the settings sub-pages. */
+@Composable
+private fun KarooPage(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        KarooTitleBar(title)
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = KarooBackButtonClearance),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun PausePage(
+    settings: LightControllerSettings,
+    onSave: (LightControllerSettings) -> Unit,
+) {
+    KarooPage("Apagar en pausa") {
+        KarooHeading("Apagar en pausa", Icons.Outlined.Pause)
+        KarooOnOff(settings.autoOffOnPause) { onSave(settings.copy(autoOffOnPause = it)) }
+        KarooDescription("Al pausar la actividad las luces se apagan y vuelven a encenderse al reanudar.")
+        if (settings.autoOffOnPause) {
+            KarooInsetDivider()
+            KarooHeading("Mantener de noche", Icons.Outlined.NightsStay)
+            KarooOnOff(settings.keepLightsOnAtNightWhilePaused) {
+                onSave(settings.copy(keepLightsOnAtNightWhilePaused = it))
+            }
+            KarooDescription("De noche las luces siguen encendidas aunque pauses, para que te vean.")
+        }
+    }
+}
+
+@Composable
+private fun AmbientPage(
+    settings: LightControllerSettings,
+    currentLux: Float,
+    onSave: (LightControllerSettings) -> Unit,
+) {
+    var threshold by remember(settings.ambientNightThreshold) { mutableFloatStateOf(settings.ambientNightThreshold.toFloat()) }
+    KarooPage("Sensor de luz") {
+        KarooHeading("Sensor de luz", Icons.Outlined.BrightnessAuto)
+        KarooOnOff(settings.useAmbientLight) {
+            onSave(settings.copy(lightControlMode = LightControlMode.fromFlags(true, it).name))
+        }
+        KarooDescription("Además de la hora, las luces pasan a modo noche cuando hay poca luz (túneles, tormenta).")
+        if (settings.useAmbientLight) {
+            KarooInsetDivider()
+            KarooHeading("Nivel de oscuridad", Icons.Outlined.DarkMode)
+            KarooSlider(
+                value = threshold,
+                valueRange = 10f..500f,
+                onValueChange = { threshold = it },
+                onValueChangeFinished = {
+                    val lux = ((threshold / 10f).roundToInt() * 10).coerceIn(10, 500)
+                    if (lux != settings.ambientNightThreshold) onSave(settings.copy(ambientNightThreshold = lux))
+                },
+                icon = Icons.Outlined.DarkMode,
+            )
+            KarooDescription(
+                "Modo noche por debajo de %d lux. Ahora mismo hay %.0f lux.".format(threshold.roundToInt(), currentLux),
             )
         }
     }
@@ -266,8 +326,16 @@ private fun LightListRow(
         onClick = { onOpen(light) },
         trailing = { TestButton(testResult) { onTest(light) } },
     )
-    testResult?.takeIf { it.state != LightTestResult.State.RUNNING }?.let { TestResultLine(it) }
 }
+
+/** Colour of the test icon once a test has finished; it fades back to normal on its own. */
+private fun testColor(result: LightTestResult?): Color =
+    when (result?.state) {
+        LightTestResult.State.OK -> KarooColors.Green
+        LightTestResult.State.WARNING -> KarooColors.Warning
+        LightTestResult.State.FAILED -> KarooColors.Red
+        else -> KarooColors.Button
+    }
 
 @Composable
 private fun TestButton(
@@ -280,20 +348,9 @@ private fun TestButton(
         }
     } else {
         IconButton(onClick = onTest, modifier = Modifier.size(40.dp)) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = "Probar", tint = KarooColors.Button)
+            Icon(Icons.Filled.PlayArrow, contentDescription = "Probar", tint = testColor(testResult))
         }
     }
-}
-
-@Composable
-private fun TestResultLine(result: LightTestResult) {
-    val color =
-        when (result.state) {
-            LightTestResult.State.OK -> KarooColors.Green
-            LightTestResult.State.FAILED -> KarooColors.Red
-            else -> KarooColors.TextSecondary
-        }
-    KarooDescription(result.message, color = color)
 }
 
 private fun batteryLabel(status: String?): String? =
@@ -361,8 +418,18 @@ private fun LightPage(
                 icon = if (light.partOfRadar) Icons.Outlined.Radar else Icons.Outlined.Lightbulb,
             )
 
-            KarooSectionHeader(
-                "Configuración de la luz",
+            val role = assignment?.role
+            KarooHeading("Posición", Icons.Outlined.SwapVert)
+            KarooSegmented(
+                options = listOf("Ninguna", "Delantera", "Trasera"),
+                selectedIndex =
+                    when (role) {
+                        null -> 0
+                        LightRole.FRONT -> 1
+                        LightRole.REAR -> 2
+                    },
+            ) { index -> update(role = listOf(null, LightRole.FRONT, LightRole.REAR)[index]) }
+            KarooDescription(
                 if (light.partOfRadar) {
                     "Luz integrada en un radar: la gestiona Karoo. Si la configuras aquí puede chocar con Karoo."
                 } else {
@@ -370,54 +437,37 @@ private fun LightPage(
                 },
             )
 
-            val role = assignment?.role
-            KarooRow(
-                label = "Posición",
-                icon = Icons.Outlined.SwapVert,
-                value = if (role == null) "Ninguna" else roleLabel(role),
-                onClick = {
-                    // Ninguna → Delantera → Trasera → Ninguna
-                    update(
-                        role =
-                            when (role) {
-                                null -> LightRole.FRONT
-                                LightRole.FRONT -> LightRole.REAR
-                                LightRole.REAR -> null
-                            },
-                    )
-                },
-            )
-
             if (assignment != null) {
-                KarooRow(label = "Modo de día", icon = Icons.Outlined.LightMode)
+                KarooInsetDivider()
+                KarooHeading("Modo de día", Icons.Outlined.LightMode)
                 for (mode in modes) {
                     KarooRadioRow(mode.displayName, assignment.dayMode == mode.id) { update(day = mode.id) }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                KarooRow(label = "Modo de noche", icon = Icons.Outlined.DarkMode)
+                KarooInsetDivider()
+                KarooHeading("Modo de noche", Icons.Outlined.DarkMode)
                 for (mode in modes) {
                     KarooRadioRow(mode.displayName, assignment.nightMode == mode.id) { update(night = mode.id) }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
                 if (assignment.role == LightRole.REAR) {
-                    KarooToggleRow(
-                        label = "Parpadeo con radar",
-                        subLabel = "Parpadea si se acerca un vehículo y la luz está apagada",
-                        checked = assignment.radarWarnFlash,
-                        onCheckedChange = { update(radar = it) },
-                        icon = Icons.Outlined.Radar,
-                    )
+                    KarooInsetDivider()
+                    KarooHeading("Parpadeo con radar", Icons.Outlined.Radar)
+                    KarooOnOff(assignment.radarWarnFlash) { update(radar = it) }
+                    KarooDescription("Parpadea si se acerca un vehículo y la luz está apagada.")
                 }
             }
+            Spacer(modifier = Modifier.height(16.dp))
 
             KarooSectionHeader("Gestionar luz")
             KarooRow(
                 label = if (testResult?.state == LightTestResult.State.RUNNING) "Probando…" else "Probar luz",
                 icon = Icons.Filled.PlayArrow,
-                subLabel = "Parpadea 3 segundos y se apaga",
+                iconTint = testColor(testResult).takeIf { testResult != null } ?: KarooColors.Accent,
+                subLabel =
+                    testResult?.takeIf { it.state != LightTestResult.State.RUNNING }?.message
+                        ?: "Parpadea 3 segundos y se apaga",
+                subLabelColor = testColor(testResult).takeIf { it != KarooColors.Button } ?: KarooColors.TextSecondary,
                 onClick = onTest,
             )
-            testResult?.takeIf { it.state != LightTestResult.State.RUNNING }?.let { TestResultLine(it) }
             if (assignment != null) {
                 KarooRow(
                     label = if (confirmDelete) "Pulsa otra vez para eliminar" else "Eliminar configuración",
