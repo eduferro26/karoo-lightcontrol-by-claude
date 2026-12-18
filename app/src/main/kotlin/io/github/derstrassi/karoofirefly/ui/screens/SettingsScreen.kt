@@ -5,12 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,7 +22,10 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -66,6 +69,7 @@ fun SettingsScreen(
     antStatus: AntLinkStatus = AntLinkStatus.Idle,
     testResults: Map<String, LightTestResult> = emptyMap(),
     onTestLight: (DiscoveredLight) -> Unit = {},
+    onSearchBluetooth: () -> Unit = {},
 ) {
     var dawnOffset by remember(settings) { mutableFloatStateOf(settings.dawnOffsetMinutes.toFloat()) }
     var duskOffset by remember(settings) { mutableFloatStateOf(settings.duskOffsetMinutes.toFloat()) }
@@ -168,6 +172,12 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                 }
             }
+        }
+
+        TextButton(onClick = onSearchBluetooth) {
+            Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.size(4.dp))
+            Text("Buscar luces Bluetooth")
         }
 
         selectedLight?.let { light ->
@@ -549,14 +559,20 @@ private fun LightRow(
             style = MaterialTheme.typography.bodySmall,
             color = statusColor,
         )
-        Spacer(modifier = Modifier.size(8.dp))
-        OutlinedButton(
-            onClick = onTest,
-            enabled = testResult?.state != LightTestResult.State.RUNNING,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            modifier = Modifier.height(32.dp),
-        ) {
-            Text("Probar", fontSize = 12.sp)
+        // Same control as the per-mode test in the light dialog, so the app looks consistent.
+        if (testResult?.state == LightTestResult.State.RUNNING) {
+            Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            }
+        } else {
+            IconButton(onClick = onTest, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Default.PlayArrow,
+                    contentDescription = "Probar ${light.name}",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
     }
     testResult?.let { TestResultText(it) }

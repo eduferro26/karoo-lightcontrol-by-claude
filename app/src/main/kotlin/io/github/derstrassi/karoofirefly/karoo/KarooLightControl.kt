@@ -87,6 +87,16 @@ class KarooLightControl(
     /** Last mode each light reported back through LightParameters (Karoo mode name). */
     val reportedModes: StateFlow<Map<String, String>> = _reportedModes
 
+    private val _locations = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Mounting location each light reports about itself (e.g. FRONT / REAR), when it does. */
+    val locations: StateFlow<Map<String, String>> = _locations
+
+    // Registrations queued on serviceExecutor but not finished yet. Discovery re-requests every
+    // light on each SavedDevices update; without this, failing registrations piled up behind each
+    // other (5 s timeout each) and delayed every later command, including the test button.
+    private val queuedRegistrations = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val bindTimeout =
         Runnable {
@@ -556,7 +566,15 @@ class KarooLightControl(
 
     /** Registers for per-light parameters (supported modes, current mode). Never blocks the caller. */
     fun registerForLightParameters(deviceId: String) {
-        serviceExecutor.execute { registerForLightParametersBlocking(deviceId) }
+        val key = "params-$deviceId"
+        if ("light-params-$deviceId" in registeredListeners || !queuedRegistrations.add(key)) return
+        serviceExecutor.execute {
+            try {
+                registerForLightParametersBlocking(deviceId)
+            } finally {
+                queuedRegistrations.remove(key)
+            }
+        }
     }
 
     private fun registerForLightParametersBlocking(deviceId: String) {
@@ -662,6 +680,12 @@ class KarooLightControl(
                 if (modeName != null && modeName != "UNKNOWN") {
                     _reportedModes.update { it + (deviceId to modeName) }
                 }
+                if (!locationName.isNullOrBlank() && locationName != "UNKNOWN" &&
+                    _locations.value[deviceId] != locationName
+                ) {
+                    Timber.d("$TAG: $deviceId reports location $locationName")
+                    _locations.update { it + (deviceId to locationName) }
+                }
 
                 if (modes.isNotEmpty()) {
                     modes.add("OFF")
@@ -683,7 +707,15 @@ class KarooLightControl(
 
     /** Registers for a light's connection state. Never blocks the caller. */
     fun registerConnectionState(deviceId: String) {
-        serviceExecutor.execute { registerConnectionStateBlocking(deviceId) }
+        val key = "conn-$deviceId"
+        if ("light-conn-$deviceId" in registeredListeners || !queuedRegistrations.add(key)) return
+        serviceExecutor.execute {
+            try {
+                registerConnectionStateBlocking(deviceId)
+            } finally {
+                queuedRegistrations.remove(key)
+            }
+        }
     }
 
     private fun registerConnectionStateBlocking(deviceId: String) {

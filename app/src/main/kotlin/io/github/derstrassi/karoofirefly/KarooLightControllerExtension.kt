@@ -18,6 +18,7 @@ import io.github.derstrassi.karoofirefly.karoo.KarooLightControl
 import io.github.derstrassi.karoofirefly.light.LightController
 import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.extension.KarooExtension
+import io.hammerhead.karooext.models.ActiveRideProfile
 import io.hammerhead.karooext.models.DataType
 import io.hammerhead.karooext.models.InRideAlert
 import io.hammerhead.karooext.models.OnLocationChanged
@@ -42,6 +43,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import kotlin.coroutines.resume
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.milliseconds
 
 data class DiscoveredLight(
@@ -66,9 +68,11 @@ data class LightTestResult(
 class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", BuildConfig.VERSION_NAME) {
     companion object {
         const val TAG = "LightController"
-        private const val TEST_ON_MS = 5_000L
-        private const val TEST_READY_TIMEOUT_MS = 15_000L
-        private const val TEST_CONFIRM_TIMEOUT_MS = 4_000L
+        private const val TEST_ON_MS = 3_000L
+        private const val TEST_READY_TIMEOUT_MS = 6_000L
+        private const val TEST_RESULT_VISIBLE_MS = 8_000L
+        private const val RIDE_START_REAPPLY_DELAY_MS = 8_000L
+        private const val RECONNECT_REAPPLY_MIN_INTERVAL_MS = 30_000L
         private const val BIKE_LIGHT_DATA_TYPE = "TYPE_BIKE_LIGHT_ID"
         private const val DEVICE_TYPE_BIKE_LIGHT = 35
 
@@ -111,6 +115,17 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
     @Volatile private var settingsUiActive = false
 
     @Volatile private var rideActive = false
+
+    /** Active Karoo ride profile is an indoor one (trainer): lights are left alone. */
+    @Volatile private var indoorProfile = false
+
+    /** An enabled radar is saved in Karoo's sensors; only then is radar monitoring started. */
+    @Volatile private var radarAvailable = false
+
+    /** The rider pressed "Buscar luces Bluetooth" in this settings session. */
+    @Volatile private var bleDiscoveryRequested = false
+
+    private val lastReconnectReapply = ConcurrentHashMap<String, Long>()
 
     private val extensionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -216,11 +231,33 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             lightControl.connectionStates.collect { states ->
                 for ((id, state) in states) {
                     if (state == "CONNECTED" && previous[id] != "CONNECTED") {
-                        Timber.d("$TAG: ANT+ light $id connected, re-applying active zone")
-                        engine.reapplyActiveZone(id)
+                        // Only during a ride: outside one, Karoo/the rider own the light, and
+                        // re-sending OFF would switch off a light the rider just turned on.
+                        // Throttled so a flapping connection cannot make the light flicker.
+                        val now = System.currentTimeMillis()
+                        val last = lastReconnectReapply[id] ?: 0L
+                        if (rideActive && !indoorProfile && now - last >= RECONNECT_REAPPLY_MIN_INTERVAL_MS) {
+                            lastReconnectReapply[id] = now
+                            Timber.d("$TAG: ANT+ light $id connected, re-applying active zone")
+                            engine.reapplyActiveZone(id)
+                        }
                     }
                 }
                 previous = states
+            }
+        }
+
+        // ANT+ lights report where they are mounted. Use it to set them up without asking the
+        // rider: role from the light, sensible day/night modes from what the light supports.
+        extensionScope.launch {
+            combine(antLights, lightControl.locations, lightControl.supportedModes) { lights, locs, modes ->
+                Triple(lights, locs, modes)
+            }.collect { (lights, locs, modes) ->
+                for (light in lights) {
+                    val role = roleFromLocation(locs[light.id]) ?: continue
+                    val supported = modes[light.id] ?: continue
+                    autoAssign(light, role, supported)
+                }
             }
         }
 
@@ -238,17 +275,41 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             timeController.onLocationUpdate(event.lat, event.lng)
         }
 
+        karooSystem.addConsumer<ActiveRideProfile> { event ->
+            val indoor = event.profile.indoor
+            if (indoor != indoorProfile) {
+                Timber.d("$TAG: active profile '${event.profile.name}' indoor=$indoor")
+            }
+            indoorProfile = indoor
+        }
+
         karooSystem.addConsumer<RideState> { state ->
             handleRideState(state)
         }
+
+        // Keep the light list and radar availability in sync with Karoo's own sensor list.
+        discoverKarooLights()
     }
 
     private fun handleRideState(state: RideState) {
         when (state) {
             is RideState.Recording -> {
+                if (indoorProfile) {
+                    Timber.d("$TAG: indoor profile, not controlling lights")
+                    return
+                }
+                val starting = !rideActive
                 rideActive = true
                 lightControl.bind()
                 engine.onRideStart()
+                if (starting) {
+                    // Karoo's own Auto Control switches the lights on at ride start in its default
+                    // mode. Re-send ours a few seconds later so it is the one that sticks.
+                    extensionScope.launch {
+                        kotlinx.coroutines.delay(RIDE_START_REAPPLY_DELAY_MS.milliseconds)
+                        if (rideActive) engine.reapplyActiveZone()
+                    }
+                }
                 startDiscoveryPolling()
                 // (Re)arm BLE for the ride so an assigned light that isn't connected yet
                 // gets discovered and connected mid-ride, not just at extension startup.
@@ -257,10 +318,11 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             }
 
             is RideState.Paused -> {
-                engine.onRidePause()
+                if (rideActive) engine.onRidePause()
             }
 
             is RideState.Idle -> {
+                if (!rideActive) return
                 rideActive = false
                 stopDiscoveryPolling()
                 stopRadarMonitoring()
@@ -313,8 +375,9 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
     }
 
     /**
-     * Pairing-list "Probar" button: turns [light] on in a clearly visible mode for a few seconds
-     * and reports whether the command went through. Works whether or not the light is configured.
+     * Pairing-list test button: a short, bounded check. The light flashes for [TEST_ON_MS], is put
+     * back (off, or the mode the engine wants during a ride) and the result disappears after
+     * [TEST_RESULT_VISIBLE_MS]. The whole test can never take longer than about 10 s.
      */
     fun testLight(light: DiscoveredLight) {
         if (_testResults.value[light.id]?.state == LightTestResult.State.RUNNING) return
@@ -322,15 +385,21 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             setTestResult(light.id, LightTestResult.State.RUNNING, "Probando…")
             val result =
                 try {
-                    when (light.protocol) {
-                        LightProtocol.ANT_PLUS -> testAntLight(light)
-                        LightProtocol.BLE, LightProtocol.IGPSPORT -> testBleLight(light)
+                    withTimeoutOrNull(TEST_READY_TIMEOUT_MS + TEST_ON_MS + 2_000L) {
+                        when (light.protocol) {
+                            LightProtocol.ANT_PLUS -> testAntLight(light)
+                            LightProtocol.BLE, LightProtocol.IGPSPORT -> testBleLight(light)
+                        }
+                    } ?: LightTestResult(LightTestResult.State.FAILED, "Sin respuesta de Karoo.").also {
+                        restoreAfterTest(light)
                     }
                 } catch (e: Exception) {
                     Timber.e(e, "$TAG: test of ${light.id} failed")
-                    LightTestResult(LightTestResult.State.FAILED, "Error inesperado: ${e.javaClass.simpleName}")
+                    LightTestResult(LightTestResult.State.FAILED, "Error: ${e.javaClass.simpleName}")
                 }
             _testResults.update { it + (light.id to result) }
+            kotlinx.coroutines.delay(TEST_RESULT_VISIBLE_MS.milliseconds)
+            _testResults.update { if (it[light.id] == result) it - light.id else it }
         }
     }
 
@@ -370,65 +439,39 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             withTimeoutOrNull(TEST_READY_TIMEOUT_MS) {
                 lightControl.status.first { it is AntLinkStatus.Ready || it is AntLinkStatus.Error }
             }
-        when (status) {
-            null -> {
-                return LightTestResult(
-                    LightTestResult.State.FAILED,
-                    "Karoo no respondió en ${TEST_READY_TIMEOUT_MS / 1000} s. Reinicia la Karoo y vuelve a probar.",
-                )
-            }
-
-            is AntLinkStatus.Error -> {
-                return LightTestResult(LightTestResult.State.FAILED, status.message)
-            }
-
-            else -> {}
+        if (status == null) {
+            return LightTestResult(LightTestResult.State.FAILED, "Karoo no responde. Reinicia la Karoo y prueba otra vez.")
         }
+        if (status is AntLinkStatus.Error) return LightTestResult(LightTestResult.State.FAILED, status.message)
 
+        val connState = lightControl.connectionStates.value[light.id]
+        if (connState != null && connState != "CONNECTED") {
+            return LightTestResult(
+                LightTestResult.State.FAILED,
+                "Karoo no tiene conectada la luz ($connState). Enciéndela y espera a que aparezca conectada.",
+            )
+        }
         val mode =
             pickTestMode(light)
                 ?: return LightTestResult(LightTestResult.State.FAILED, "La luz no informa de ningún modo.")
-        val connState = lightControl.connectionStates.value[light.id]
 
         if (!sendAnt(light.id, mode)) {
-            return LightTestResult(
-                LightTestResult.State.FAILED,
-                "Karoo no aceptó la orden. Mira el estado de conexión arriba.",
-            )
+            return LightTestResult(LightTestResult.State.FAILED, "Karoo no aceptó la orden.")
         }
-        val confirmed =
-            withTimeoutOrNull(TEST_CONFIRM_TIMEOUT_MS) {
-                lightControl.reportedModes.first { it[light.id] == mode }
-            } != null
         kotlinx.coroutines.delay(TEST_ON_MS.milliseconds)
+        val confirmed = lightControl.reportedModes.value[light.id] == mode
         restoreAfterTest(light)
-
-        return when {
-            confirmed -> {
-                LightTestResult(LightTestResult.State.OK, "OK: la luz confirmó el modo $mode.")
-            }
-
-            connState != null && connState != "CONNECTED" -> {
-                LightTestResult(
-                    LightTestResult.State.FAILED,
-                    "Orden enviada, pero Karoo ve la luz como $connState. Enciéndela y espera a que Karoo la detecte.",
-                )
-            }
-
-            else -> {
-                LightTestResult(
-                    LightTestResult.State.WARNING,
-                    "Orden enviada ($mode). Si la luz ha parpadeado, funciona (la luz no confirmó el cambio).",
-                )
-            }
-        }
+        return LightTestResult(
+            LightTestResult.State.OK,
+            if (confirmed) "OK: la luz confirmó el parpadeo." else "Orden enviada: la luz debería haber parpadeado.",
+        )
     }
 
     private suspend fun testBleLight(light: DiscoveredLight): LightTestResult {
         if (!light.connected) {
             return LightTestResult(
                 LightTestResult.State.FAILED,
-                "No conectada por Bluetooth. Enciéndela cerca de la Karoo y espera unos segundos.",
+                "No conectada por Bluetooth. Enciéndela cerca de la Karoo.",
             )
         }
         val mode =
@@ -437,19 +480,63 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         lightControllers[light.protocol]?.setMode(light.id, mode)
         kotlinx.coroutines.delay(TEST_ON_MS.milliseconds)
         restoreAfterTest(light)
-        return LightTestResult(
-            LightTestResult.State.WARNING,
-            "Orden enviada ($mode). Si la luz se ha encendido, funciona.",
-        )
+        return LightTestResult(LightTestResult.State.OK, "Orden enviada: la luz debería haber parpadeado.")
     }
 
-    /** After a test, put the light back where the engine wants it (or off). */
+    /** After a test, put the light back where the engine wants it during a ride, else off. */
     private fun restoreAfterTest(light: DiscoveredLight) {
         val assigned = engine.settings.lightAssignments.any { it.deviceId == light.id }
-        if (assigned && engine.hasEverAppliedZone) {
+        if (rideActive && assigned && engine.hasEverAppliedZone) {
             engine.reapplyActiveZone(light.id)
         } else {
             lightControllers[light.protocol]?.setMode(light.id, "OFF")
+        }
+    }
+
+    private fun roleFromLocation(location: String?): LightRole? {
+        val loc = location?.uppercase() ?: return null
+        return when {
+            "REAR" in loc || "TAIL" in loc || "BACK" in loc -> LightRole.REAR
+            "FRONT" in loc || "HEAD" in loc -> LightRole.FRONT
+            else -> null
+        }
+    }
+
+    private val autoAssignLock = Any()
+
+    // Lights already auto-assigned in this run, so deleting one in settings does not re-add it at once.
+    private val autoAssignedIds = mutableSetOf<String>()
+
+    private fun autoAssign(
+        light: DiscoveredLight,
+        role: LightRole,
+        supported: Set<String>,
+    ) {
+        synchronized(autoAssignLock) {
+            if (light.id in autoAssignedIds) return
+            if (engine.settings.lightAssignments.any { it.deviceId == light.id }) return
+            autoAssignedIds += light.id
+            val nonOff = supported.filter { it != "OFF" }
+            val flash =
+                listOf("SLOW_FLASH", "FAST_FLASH").firstOrNull { it in nonOff }
+                    ?: nonOff.firstOrNull { it.contains("FLASH") }
+            val steady =
+                listOf("STEADY4", "STEADY3", "STEADY2", "STEADY1", "STEADY5").firstOrNull { it in nonOff }
+                    ?: nonOff.firstOrNull()
+            val assignment =
+                io.github.derstrassi.karoofirefly.data.LightAssignment(
+                    deviceId = light.id,
+                    deviceName = light.name,
+                    role = role,
+                    protocol = LightProtocol.ANT_PLUS,
+                    dayMode = flash ?: steady ?: "OFF",
+                    nightMode = steady ?: flash ?: "OFF",
+                )
+            Timber.d("$TAG: auto-assigning ${light.name} as $role (day=${assignment.dayMode}, night=${assignment.nightMode})")
+            val newSettings = engine.settings.copy(lightAssignments = engine.settings.lightAssignments + assignment)
+            engine.settings = newSettings
+            extensionScope.launch { repository.updateSettings(newSettings) }
+            updateRadarMonitoring()
         }
     }
 
@@ -466,6 +553,12 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         updateRadarMonitoring()
     }
 
+    /** "Buscar luces Bluetooth" pressed (and permission granted): start BLE discovery. */
+    fun requestBleDiscovery() {
+        bleDiscoveryRequested = true
+        startBleIfNeeded()
+    }
+
     fun setSettingsUiActive(active: Boolean) {
         Timber.d("$TAG: setSettingsUiActive=$active")
         settingsUiActive = active
@@ -474,6 +567,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             startDiscoveryPolling()
             startBleIfNeeded()
         } else {
+            bleDiscoveryRequested = false
             if (!rideActive) {
                 stopDiscoveryPolling()
                 lightControl.unbind()
@@ -518,7 +612,9 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
 
     private fun startBleIfNeeded() {
         Timber.d("$TAG: startBleIfNeeded: settingsUiActive=$settingsUiActive, hasBleAssignments=${hasBleAssignments()}")
-        if (settingsUiActive || hasBleAssignments()) {
+        // Bluetooth is only touched when the rider asked to look for BLE lights, or already has one
+        // configured. ANT+-only setups never request Bluetooth (or its "nearby devices" permission).
+        if ((settingsUiActive && bleDiscoveryRequested) || hasBleAssignments()) {
             bleStartJob?.cancel()
             bleStartJob =
                 extensionScope.launch {
@@ -540,7 +636,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                     }
                     // The scanner is only needed to discover NEW, not-yet-assigned lights, so run
                     // it only while the settings UI is open — never for a whole ride.
-                    if (settingsUiActive) {
+                    if (settingsUiActive && bleDiscoveryRequested) {
                         Timber.d("$TAG: Starting BLE discovery")
                         magicshineController.startDiscovery()
                         igpsportController.startDiscovery()
@@ -571,6 +667,13 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             Timber.d("$TAG: Querying Karoo for saved bike light devices")
             savedDevicesConsumerId =
                 karooSystem.addConsumer<SavedDevices> { savedDevices ->
+                    val hasRadar =
+                        savedDevices.devices.any { it.enabled && it.supportedDataTypes.contains(DataType.Type.RADAR) }
+                    if (hasRadar != radarAvailable) {
+                        Timber.d("$TAG: enabled radar in Karoo sensors: $hasRadar")
+                        radarAvailable = hasRadar
+                        updateRadarMonitoring()
+                    }
                     val lights =
                         savedDevices.devices
                             .filter { device ->
@@ -712,7 +815,8 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
     }
 
     private fun updateRadarMonitoring() {
-        val needsRadar = engine.settings.lightAssignments.any { it.radarWarnFlash }
+        // Follow Karoo: only listen to the radar when one is saved and enabled, and during a ride.
+        val needsRadar = radarAvailable && rideActive && engine.settings.lightAssignments.any { it.radarWarnFlash }
         if (needsRadar) startRadarMonitoring() else stopRadarMonitoring()
     }
 

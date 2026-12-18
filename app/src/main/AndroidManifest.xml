@@ -45,7 +45,7 @@
 
         <meta-data
             android:name="io.hammerhead.karooext.MANIFEST_URL"
-            android:value="https://raw.githubusercontent.com/eduferro26/karoo-lightcontrol-by-claude/main/app/manifest.json" />
+            android:value="https://github.com/eduferro26/karoo-lightcontrol-by-claude/releases/latest/download/manifest.json" />
     </application>
 
 </manifest>

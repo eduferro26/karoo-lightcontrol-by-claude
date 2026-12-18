@@ -17,14 +17,25 @@ versión 0.7.2. Se instala como una app aparte (`io.github.eduferro26.karoolight
 - **Las luces ANT+ reciben su modo al conectarse:** Karoo suele tardar 10–30 s en encontrar las luces al
   empezar la ruta; antes, el modo enviado se perdía y no se reenviaba hasta el siguiente cambio día/noche.
 
+## Novedades 0.9.0
+
+- Se acabó el error al instalar: el archivo de versión que consulta la Karoo (`manifest.json`) se publica con cada versión.
+- Solo pide el permiso de "dispositivos cercanos" si pulsas **Buscar luces Bluetooth** (las luces ANT+ no lo necesitan).
+- Prueba de cada luz con el icono ▶: parpadea 3 s, se apaga y el mensaje desaparece solo.
+- Si la luz ANT+ informa de si es delantera o trasera, se configura sola con modos por defecto.
+- Sigue el comportamiento estándar de Karoo: no envía órdenes fuera de ruta, no controla las luces en perfiles
+  de interior y solo escucha el radar si tienes uno activado en los sensores de Karoo.
+- Pensada para convivir con el **Auto Control** de Karoo (experimental): Karoo enciende y apaga al empezar
+  y acabar la ruta, y la app ajusta el modo (día/noche, radar) unos segundos después.
+
 ## Instalación por sideload (app Hammerhead Companion)
 
 1. En el móvil, abre este enlace (siempre apunta a la última versión):
    `https://github.com/eduferro26/karoo-lightcontrol-by-claude/releases/latest/download/karoo-lightcontrol.apk`
 2. Elige **Compartir** → **Hammerhead Companion**. La Karoo (encendida y emparejada con el móvil)
    descarga e instala la app.
-3. En la Karoo: Ajustes → Sensores → cada luz → **Auto Control: Off**.
-4. Abre Karoo LightControl, pulsa **Probar** en cada luz y comprueba que se enciende.
+3. Abre Karoo LightControl y pulsa ▶ en cada luz para comprobar que parpadea.
+4. Si Karoo y la app se pisan durante la ruta, desactiva **Auto Control** en Ajustes → Sensores → cada luz.
 
 Cada envío a la rama principal genera una nueva versión firmada con la misma clave
 (`app/sideload.keystore`, pública a propósito), así que se instala encima de la anterior sin desinstalar.

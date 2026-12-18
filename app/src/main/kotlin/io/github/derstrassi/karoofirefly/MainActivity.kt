@@ -30,11 +30,12 @@ class MainActivity : ComponentActivity() {
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
             if (results.values.all { it }) {
-                KarooLightControllerExtension.getInstance()?.setSettingsUiActive(true)
+                KarooLightControllerExtension.getInstance()?.requestBleDiscovery()
             }
         }
 
-    private fun ensureBlePermissions() {
+    /** Only called when the rider asks to look for Bluetooth lights. */
+    private fun startBleDiscoveryWithPermission() {
         val perms =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
@@ -43,12 +44,13 @@ class MainActivity : ComponentActivity() {
             }
         if (perms.any { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }) {
             permissionLauncher.launch(perms)
+        } else {
+            KarooLightControllerExtension.getInstance()?.requestBleDiscovery()
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ensureBlePermissions()
 
         repository = PreferencesRepository(applicationContext)
         val ext = KarooLightControllerExtension.getInstance()
@@ -160,6 +162,7 @@ class MainActivity : ComponentActivity() {
                     onTestLight = { light ->
                         KarooLightControllerExtension.getInstance()?.testLight(light)
                     },
+                    onSearchBluetooth = { startBleDiscoveryWithPermission() },
                 )
             }
         }
