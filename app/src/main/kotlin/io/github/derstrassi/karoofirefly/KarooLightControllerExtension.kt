@@ -339,8 +339,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                 settings = migrated
             }
             engine.settings = settings
-            timeController.dawnOffsetMinutes = settings.dawnOffsetMinutes
-            timeController.duskOffsetMinutes = settings.duskOffsetMinutes
             restoreLastLocation()
             engine.updateAmbientSensor()
         }

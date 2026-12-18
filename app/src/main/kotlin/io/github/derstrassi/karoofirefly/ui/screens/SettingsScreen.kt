@@ -30,7 +30,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,13 +69,10 @@ fun SettingsScreen(
     onTestLight: (DiscoveredLight) -> Unit = {},
     onBack: () -> Unit = {},
 ) {
-    var dawnOffset by remember(settings) { mutableFloatStateOf(settings.dawnOffsetMinutes.toFloat()) }
-    var duskOffset by remember(settings) { mutableFloatStateOf(settings.duskOffsetMinutes.toFloat()) }
     var autoOn by remember(settings) { mutableStateOf(settings.autoOnWithRide) }
     var autoOff by remember(settings) { mutableStateOf(settings.autoOffWithRide) }
     var autoOffPause by remember(settings) { mutableStateOf(settings.autoOffOnPause) }
     var keepOnAtNight by remember(settings) { mutableStateOf(settings.keepLightsOnAtNightWhilePaused) }
-    var useTimeBased by remember(settings) { mutableStateOf(settings.useTimeBased) }
     var useAmbientLight by remember(settings) { mutableStateOf(settings.useAmbientLight) }
     var nightThreshold by remember(settings) { mutableIntStateOf(settings.ambientNightThreshold) }
     var zoneNotifications by remember(settings) { mutableStateOf(settings.zoneNotificationsEnabled) }
@@ -84,13 +80,11 @@ fun SettingsScreen(
     fun saveSettings() {
         onSave(
             settings.copy(
-                dawnOffsetMinutes = dawnOffset.toInt(),
-                duskOffsetMinutes = duskOffset.toInt(),
                 autoOnWithRide = autoOn,
                 autoOffWithRide = autoOff,
                 autoOffOnPause = autoOffPause,
                 keepLightsOnAtNightWhilePaused = keepOnAtNight,
-                lightControlMode = LightControlMode.fromFlags(useTimeBased, useAmbientLight).name,
+                lightControlMode = LightControlMode.fromFlags(true, useAmbientLight).name,
                 ambientNightThreshold = nightThreshold,
                 zoneNotificationsEnabled = zoneNotifications,
             ),
@@ -196,63 +190,15 @@ fun SettingsScreen(
         Text("Light Control", style = MaterialTheme.typography.titleSmall)
         Spacer(modifier = Modifier.height(8.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Time-based (sunrise/sunset)", modifier = Modifier.weight(1f))
-            Switch(checked = useTimeBased, onCheckedChange = {
-                useTimeBased = it
-                saveSettings()
-            })
-        }
-
-        if (useTimeBased) {
-            Column(modifier = Modifier.padding(start = 16.dp)) {
-                Spacer(modifier = Modifier.height(12.dp))
-
-                val dayStartText =
-                    sunriseTime?.let { sr ->
-                        val start = (sr.clone() as Calendar).apply { add(Calendar.MINUTE, dawnOffset.toInt()) }
-                        "%02d:%02d".format(start.get(Calendar.HOUR_OF_DAY), start.get(Calendar.MINUTE))
-                    }
-                Text("Day starts at: ${dayStartText ?: "—"}")
-                Text(
-                    "Offset: ${dawnOffset.toInt()} min from sunrise",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = dawnOffset,
-                    onValueChange = { dawnOffset = it },
-                    onValueChangeFinished = { saveSettings() },
-                    valueRange = -180f..180f,
-                    steps = 35,
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                val nightStartText =
-                    sunsetTime?.let { ss ->
-                        val start = (ss.clone() as Calendar).apply { add(Calendar.MINUTE, duskOffset.toInt()) }
-                        "%02d:%02d".format(start.get(Calendar.HOUR_OF_DAY), start.get(Calendar.MINUTE))
-                    }
-                Text("Night starts at: ${nightStartText ?: "—"}")
-                Text(
-                    "Offset: ${duskOffset.toInt()} min from sunset",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = duskOffset,
-                    onValueChange = { duskOffset = it },
-                    onValueChangeFinished = { saveSettings() },
-                    valueRange = -180f..180f,
-                    steps = 35,
-                )
+        // Day/night is not a setting: it always follows sunrise/sunset at the GPS position.
+        fun hhmm(c: Calendar?) = c?.let { "%02d:%02d".format(it.get(Calendar.HOUR_OF_DAY), it.get(Calendar.MINUTE)) }
+        val sunText =
+            if (sunriseTime != null && sunsetTime != null) {
+                "Día ${hhmm(sunriseTime)} – ${hhmm(sunsetTime)} · noche el resto (según GPS)"
+            } else {
+                "Día/noche según el GPS: esperando posición…"
             }
-        }
+        Text(sunText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         Spacer(modifier = Modifier.height(8.dp))
         HorizontalDivider()
@@ -404,7 +350,7 @@ private fun ProtocolBadge(protocol: LightProtocol) {
 }
 
 /** Bottom padding so the last settings row can scroll clear of the back button. */
-private val KarooBackButtonClearance = 88.dp
+private val KarooBackButtonClearance = 100.dp
 
 /**
  * Back control in Karoo's own style: a half-pill flush with the left edge, at the bottom, level with
@@ -419,11 +365,11 @@ private fun KarooBackButton(
     Box(
         modifier =
             modifier
-                .padding(bottom = 20.dp)
-                .size(width = 64.dp, height = 56.dp)
+                .padding(bottom = 16.dp)
+                .size(width = 64.dp, height = 72.dp)
                 .background(
-                    Color(0xFFCFE1F4),
-                    RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 28.dp, bottomEnd = 28.dp),
+                    Color(0xFFC5D9EE),
+                    RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 36.dp, bottomEnd = 36.dp),
                 ).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

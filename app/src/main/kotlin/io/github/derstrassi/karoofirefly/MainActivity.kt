@@ -93,8 +93,6 @@ class MainActivity : ComponentActivity() {
                             repository.updateSettings(newSettings)
                             KarooLightControllerExtension.getInstance()?.let { ext ->
                                 ext.engine.settings = newSettings
-                                ext.timeController.dawnOffsetMinutes = newSettings.dawnOffsetMinutes
-                                ext.timeController.duskOffsetMinutes = newSettings.duskOffsetMinutes
                                 ext.engine.updateAmbientSensor()
                             }
                         }

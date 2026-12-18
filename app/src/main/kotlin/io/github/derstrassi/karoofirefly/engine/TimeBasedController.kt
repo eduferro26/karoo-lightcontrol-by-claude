@@ -15,9 +15,9 @@ open class TimeBasedController {
     private var lastSunrise: Calendar? = null
     private var lastSunset: Calendar? = null
 
-    /** Offset in minutes to extend dusk/dawn zone before/after sun events. */
-    var dawnOffsetMinutes: Int = 30
-    var duskOffsetMinutes: Int = 30
+    /** Offset in minutes from sunrise/sunset. Fixed at 0: night is exactly sunset → sunrise, like Karoo. */
+    var dawnOffsetMinutes: Int = 0
+    var duskOffsetMinutes: Int = 0
 
     /**
      * Update with new GPS coordinates. Recalculates sunrise/sunset.

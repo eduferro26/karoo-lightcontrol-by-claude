@@ -124,13 +124,21 @@ data class LightControllerSettings(
     /** One-time cleanup done: radar-integrated lights auto-assigned by 0.9/0.10 handed back to Karoo. */
     val radarLightsReleased: Boolean = false,
 ) {
+    /**
+     * Day/night always follows sunrise/sunset from the GPS position (it is no longer a setting).
+     * The ambient light sensor is an optional extra on top (e.g. tunnels) → COMBINED.
+     */
     val controlMode: LightControlMode
-        get() =
-            try {
-                LightControlMode.valueOf(lightControlMode)
-            } catch (_: IllegalArgumentException) {
-                LightControlMode.TIME_BASED
-            }
+        get() {
+            val stored =
+                try {
+                    LightControlMode.valueOf(lightControlMode)
+                } catch (_: IllegalArgumentException) {
+                    LightControlMode.TIME_BASED
+                }
+            val ambient = stored == LightControlMode.AMBIENT_LIGHT || stored == LightControlMode.COMBINED
+            return if (ambient) LightControlMode.COMBINED else LightControlMode.TIME_BASED
+        }
 
     val useTimeBased: Boolean
         get() = controlMode == LightControlMode.TIME_BASED || controlMode == LightControlMode.COMBINED
