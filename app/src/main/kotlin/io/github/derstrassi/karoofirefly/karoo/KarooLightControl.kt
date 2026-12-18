@@ -112,7 +112,7 @@ class KarooLightControl(
         label: String,
         block: () -> T,
     ): Result<T> {
-        val future = binderExecutor.submit<T> { block() }
+        val future = binderExecutor.submit(java.util.concurrent.Callable { block() })
         return try {
             Result.success(future.get(TRANSACTION_TIMEOUT_MS, TimeUnit.MILLISECONDS))
         } catch (e: TimeoutException) {
