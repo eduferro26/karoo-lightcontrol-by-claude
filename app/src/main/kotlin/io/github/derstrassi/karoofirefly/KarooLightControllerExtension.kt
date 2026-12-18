@@ -2,6 +2,7 @@ package io.github.derstrassi.karoofirefly
 
 import io.github.derstrassi.karoofirefly.data.DayTimeZone
 import io.github.derstrassi.karoofirefly.data.LightProtocol
+import io.github.derstrassi.karoofirefly.data.LightAssignment
 import io.github.derstrassi.karoofirefly.data.LightRole
 import io.github.derstrassi.karoofirefly.data.PreferencesRepository
 import io.github.derstrassi.karoofirefly.data.modeProviderFor
@@ -154,8 +155,8 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                 val zoneMode = if (zone == null) "OFF" else assignment.modeForZone(zone)
                 // Preserve an in-progress radar warning on this light instead of overriding it with OFF.
                 val modeName =
-                    if (radarThreatActive && assignment.radarWarnFlash && zoneMode == "OFF") {
-                        "FAST_FLASH"
+                    if (radarThreatActive && radarFlashEnabled(assignment)) {
+                        warningMode(assignment.deviceId, zoneMode)
                     } else {
                         zoneMode
                     }
@@ -228,7 +229,10 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                 Triple(lights, locs, modes)
             }.collect { (lights, locs, modes) ->
                 for (light in lights) {
-                    val role = roleFromLocation(locs[light.id]) ?: continue
+                    val role =
+                        roleFromLocation(locs[light.id])
+                            ?: (if (light.partOfRadar) LightRole.REAR else null)
+                            ?: continue
                     val supported = modes[light.id] ?: continue
                     autoAssign(light, role, supported)
                 }
@@ -476,7 +480,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         supported: Set<String>,
     ) {
         synchronized(autoAssignLock) {
-            if (light.partOfRadar) return // Karoo manages radar lights
             if (light.id in autoAssignedIds) return
             if (engine.settings.lightAssignments.any { it.deviceId == light.id }) return
             autoAssignedIds += light.id
@@ -495,6 +498,8 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                     protocol = LightProtocol.ANT_PLUS,
                     dayMode = flash ?: steady ?: "OFF",
                     nightMode = steady ?: flash ?: "OFF",
+                    // The point of controlling a radar's light: warn cars that are closing in.
+                    radarWarnFlash = light.partOfRadar,
                 )
             Timber.d("$TAG: auto-assigning ${light.name} as $role (day=${assignment.dayMode}, night=${assignment.nightMode})")
             val newSettings = engine.settings.copy(lightAssignments = engine.settings.lightAssignments + assignment)
@@ -502,6 +507,18 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             extensionScope.launch { repository.updateSettings(newSettings) }
             updateRadarMonitoring()
         }
+    }
+
+    /** "Restablecer configuración": forget the rider's choices and set the light up again from scratch. */
+    fun resetLight(deviceId: String) {
+        synchronized(autoAssignLock) { autoAssignedIds.remove(deviceId) }
+        val light = antLights.value.find { it.id == deviceId } ?: return
+        val role =
+            roleFromLocation(lightControl.locations.value[deviceId])
+                ?: (if (light.partOfRadar) LightRole.REAR else null)
+                ?: return
+        val supported = lightControl.supportedModes.value[deviceId] ?: return
+        autoAssign(light, role, supported)
     }
 
     fun onAssignmentChanged() {
@@ -588,14 +605,9 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                         }}",
                     )
 
-                    releaseRadarLightsOnce()
-
-                    // Radar-integrated lights are Karoo's: registering our listeners on them made the
-                    // Varia fight with Karoo's own handling (it would not even pair). Only touch them
-                    // if the rider explicitly configured one.
-                    val assignedIds = engine.settings.lightAssignments.map { it.deviceId }.toSet()
+                    // The light channel of every light is ours, radar lights included; the radar
+                    // channel stays with Karoo.
                     for (info in antDeviceCache) {
-                        if (info.partOfRadar && info.id !in assignedIds) continue
                         lightControl.registerConnectionState(info.id)
                         lightControl.registerForLightParameters(info.id)
                     }
@@ -611,24 +623,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         val batteryStatus: String?,
         val partOfRadar: Boolean,
     )
-
-    /**
-     * 0.9/0.10 auto-assigned every light that reported a location, radar lights included. Hand
-     * those back to Karoo once; the rider can still configure one by hand afterwards.
-     */
-    private fun releaseRadarLightsOnce() {
-        if (engine.settings.radarLightsReleased || antDeviceCache.isEmpty()) return
-        val radarIds = antDeviceCache.filter { it.partOfRadar }.map { it.id }.toSet()
-        val newSettings =
-            engine.settings.copy(
-                lightAssignments = engine.settings.lightAssignments.filter { it.deviceId !in radarIds },
-                radarLightsReleased = true,
-            )
-        Timber.d("$TAG: releasing radar lights to Karoo: $radarIds")
-        engine.settings = newSettings
-        extensionScope.launch { repository.updateSettings(newSettings) }
-        updateRadarMonitoring()
-    }
 
     private var antDeviceCache = listOf<AntDeviceInfo>()
 
@@ -722,7 +716,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
 
     private fun updateRadarMonitoring() {
         // Follow Karoo: only listen to the radar when one is saved and enabled, and during a ride.
-        val needsRadar = radarAvailable && rideActive && engine.settings.lightAssignments.any { it.radarWarnFlash }
+        val needsRadar = radarAvailable && rideActive && engine.settings.lightAssignments.any { radarFlashEnabled(it) }
         if (needsRadar) startRadarMonitoring() else stopRadarMonitoring()
     }
 
@@ -750,18 +744,42 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         radarThreatActive = false
     }
 
+    /** Flashing on approaching cars only applies to lights built into a radar. */
+    private fun radarFlashEnabled(assignment: LightAssignment): Boolean =
+        assignment.radarWarnFlash && antDeviceCache.any { it.id == assignment.deviceId && it.partOfRadar }
+
+    /**
+     * What a radar light shows while a car is closing in: fast flash (any flash if it has no fast
+     * one); if it is already flashing fast, its brightest steady mode.
+     */
+    private fun warningMode(
+        deviceId: String,
+        currentMode: String,
+    ): String {
+        val supported = lightControl.supportedModes.value[deviceId].orEmpty()
+        val flash =
+            listOf("FAST_FLASH", "SLOW_FLASH").firstOrNull { it in supported }
+                ?: supported.firstOrNull { it.contains("FLASH") }
+        val brightest = listOf("STEADY1", "STEADY2", "STEADY3", "STEADY4", "STEADY5").firstOrNull { it in supported }
+        return when {
+            flash != null && flash != currentMode -> flash
+            brightest != null -> brightest
+            else -> flash ?: "FAST_FLASH"
+        }
+    }
+
     private fun onRadarThreat(threatDetected: Boolean) {
         if (threatDetected == radarThreatActive) return
         radarThreatActive = threatDetected
         Timber.d("$TAG: Radar threat=${if (threatDetected) "DETECTED" else "CLEAR"}")
+        if (indoorProfile) return
 
         for (assignment in engine.settings.lightAssignments) {
-            if (!assignment.radarWarnFlash) continue
+            if (!radarFlashEnabled(assignment)) continue
             val zone = engine.activeZone.value
             val currentMode = if (zone == null) "OFF" else assignment.modeForZone(zone)
-            if (currentMode != "OFF") continue
-
-            val modeName = if (threatDetected) "FAST_FLASH" else "OFF"
+            // Car closing in: warn. Car gone: back to the day/night mode.
+            val modeName = if (threatDetected) warningMode(assignment.deviceId, currentMode) else currentMode
             lightControllers[assignment.protocol]?.setMode(assignment.deviceId, modeName)
         }
     }

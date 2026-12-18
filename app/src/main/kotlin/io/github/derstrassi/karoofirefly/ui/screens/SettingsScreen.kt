@@ -15,7 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.NightsStay
@@ -59,7 +59,6 @@ import io.github.derstrassi.karoofirefly.ui.theme.KarooInsetDivider
 import io.github.derstrassi.karoofirefly.ui.theme.KarooOnOff
 import io.github.derstrassi.karoofirefly.ui.theme.KarooRadioRow
 import io.github.derstrassi.karoofirefly.ui.theme.KarooRow
-import io.github.derstrassi.karoofirefly.ui.theme.KarooSegmented
 import io.github.derstrassi.karoofirefly.ui.theme.KarooSlider
 import io.github.derstrassi.karoofirefly.ui.theme.KarooSectionHeader
 import io.github.derstrassi.karoofirefly.ui.theme.KarooStatusCard
@@ -299,11 +298,16 @@ private fun AmbientPage(
     }
 }
 
-private fun roleLabel(role: LightRole?): String =
-    when (role) {
-        LightRole.FRONT -> "Delantera"
-        LightRole.REAR -> "Trasera"
-        null -> "Sin configurar"
+/** Position as the light reports it; radar lights are always rear lights. */
+private fun kindLabel(
+    light: DiscoveredLight,
+    role: LightRole?,
+): String =
+    when {
+        light.partOfRadar -> "Trasera con radar"
+        role == LightRole.FRONT -> "Delantera"
+        role == LightRole.REAR -> "Trasera"
+        else -> "Luz"
     }
 
 @Composable
@@ -314,7 +318,7 @@ private fun LightListRow(
     onOpen: (DiscoveredLight) -> Unit,
     onTest: (DiscoveredLight) -> Unit,
 ) {
-    val kind = if (light.partOfRadar && assignment == null) "Radar" else roleLabel(assignment?.role)
+    val kind = kindLabel(light, assignment?.role)
     val connection = if (light.connected) "Conectada" else "Desconectada"
     KarooRow(
         label = light.name,
@@ -375,29 +379,12 @@ private fun LightPage(
     var confirmDelete by remember(light.id) { mutableStateOf(false) }
 
     fun update(
-        role: LightRole? = assignment?.role,
         day: String = assignment?.dayMode ?: "OFF",
         night: String = assignment?.nightMode ?: "OFF",
         radar: Boolean = assignment?.radarWarnFlash ?: false,
     ) {
-        if (role == null) {
-            onUpdateAssignment(null)
-            return
-        }
-        // First configuration: start from sensible modes instead of everything off.
-        val firstOn = modes.firstOrNull { it.id != "OFF" }?.id ?: "OFF"
-        val unset = assignment == null
-        onUpdateAssignment(
-            LightAssignment(
-                deviceId = light.id,
-                deviceName = light.name,
-                role = role,
-                protocol = light.protocol,
-                dayMode = if (unset) firstOn else day,
-                nightMode = if (unset) firstOn else night,
-                radarWarnFlash = radar,
-            ),
-        )
+        if (assignment == null) return
+        onUpdateAssignment(assignment.copy(dayMode = day, nightMode = night, radarWarnFlash = radar))
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -416,26 +403,26 @@ private fun LightPage(
                 icon = if (light.partOfRadar) Icons.Outlined.Radar else Icons.Outlined.Lightbulb,
             )
 
-            val role = assignment?.role
-            KarooHeading("Posición", Icons.Outlined.SwapVert)
-            KarooSegmented(
-                options = listOf("Ninguna", "Delantera", "Trasera"),
-                selectedIndex =
-                    when (role) {
-                        null -> 0
-                        LightRole.FRONT -> 1
-                        LightRole.REAR -> 2
-                    },
-            ) { index -> update(role = listOf(null, LightRole.FRONT, LightRole.REAR)[index]) }
-            KarooDescription(
-                if (light.partOfRadar) {
-                    "Luz integrada en un radar: la gestiona Karoo. Si la configuras aquí puede chocar con Karoo."
-                } else {
-                    "Al iniciar una actividad la luz usa el modo de día o de noche según la hora."
-                },
+            // Position comes from the light itself: shown, not chosen.
+            KarooRow(
+                label = "Posición",
+                icon = if (light.partOfRadar) Icons.Outlined.Radar else Icons.Outlined.SwapVert,
+                value = kindLabel(light, assignment?.role),
             )
 
-            if (assignment != null) {
+            if (assignment == null) {
+                KarooDescription("Esperando a que la luz envíe su posición y sus modos. Comprueba que está encendida.")
+            } else {
+                if (light.partOfRadar) {
+                    KarooHeading("Parpadeo con radar", Icons.Outlined.Radar)
+                    KarooOnOff(assignment.radarWarnFlash) { update(radar = it) }
+                    KarooDescription(
+                        "Durante la actividad, al acercarse un vehículo la luz parpadea, aunque vaya apagada, " +
+                            "y vuelve a su modo cuando pasa. Desactiva «Control automático» de esta luz en los " +
+                            "sensores de Karoo.",
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
                 // Same layout as Karoo's own light page ("Modo predeterminado").
                 KarooDivider()
                 KarooRow(label = "Modo de día", icon = Icons.Outlined.LightMode, showDivider = false)
@@ -449,16 +436,6 @@ private fun LightPage(
                     KarooRadioRow(mode.displayName, assignment.nightMode == mode.id) { update(night = mode.id) }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                if (assignment.role == LightRole.REAR) {
-                    KarooDivider()
-                    KarooToggleRow(
-                        label = "Parpadeo con radar",
-                        subLabel = "Si se acerca un vehículo y la luz está apagada",
-                        checked = assignment.radarWarnFlash,
-                        onCheckedChange = { update(radar = it) },
-                        icon = Icons.Outlined.Radar,
-                    )
-                }
             }
 
             KarooSectionHeader("Gestionar luz")
@@ -474,10 +451,9 @@ private fun LightPage(
             )
             if (assignment != null) {
                 KarooRow(
-                    label = if (confirmDelete) "Pulsa otra vez para eliminar" else "Eliminar configuración",
-                    icon = Icons.Outlined.Delete,
-                    iconTint = KarooColors.Red,
-                    labelColor = KarooColors.Red,
+                    label = if (confirmDelete) "Pulsa otra vez para restablecer" else "Restablecer configuración",
+                    subLabel = "Vuelve a los modos por defecto",
+                    icon = Icons.Outlined.Refresh,
                     onClick = {
                         if (confirmDelete) {
                             confirmDelete = false

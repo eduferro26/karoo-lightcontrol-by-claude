@@ -124,6 +124,7 @@ class MainActivity : ComponentActivity() {
                             repository.updateSettings(newSettings)
                             KarooLightControllerExtension.getInstance()?.let { ext ->
                                 ext.engine.settings = newSettings
+                                ext.resetLight(light.id)
                                 ext.onAssignmentChanged()
                             }
                         }
