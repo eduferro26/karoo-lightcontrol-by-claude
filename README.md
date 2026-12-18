@@ -17,6 +17,16 @@ versión 0.7.2. Se instala como una app aparte (`io.github.eduferro26.karoolight
 - **Las luces ANT+ reciben su modo al conectarse:** Karoo suele tardar 10–30 s en encontrar las luces al
   empezar la ruta; antes, el modo enviado se perdía y no se reenviaba hasta el siguiente cambio día/noche.
 
+## Novedades 0.11.0
+
+- **Las luces integradas en un radar (Garmin Varia RTL) las gestiona Karoo.** La app ya no se registra en ellas
+  ni las configura sola, porque eso chocaba con Karoo y el radar podía no conectarse. Las configuradas
+  automáticamente en versiones anteriores se devuelven a Karoo una sola vez. Si aun así quieres controlar
+  una, puedes configurarla a mano (la ficha muestra un aviso).
+- **Flecha de volver al estilo Karoo:** semicírculo abajo a la izquierda, a la altura del botón físico inferior izquierdo.
+- **Modo por horario sin esperar al GPS:** se guarda la última posición para calcular el amanecer y la puesta de sol
+  antes de tener señal.
+
 ## Novedades 0.10.0
 
 - Solo luces ANT+ emparejadas en los sensores de Karoo: se ha quitado todo lo de Bluetooth (código, permisos y botón).

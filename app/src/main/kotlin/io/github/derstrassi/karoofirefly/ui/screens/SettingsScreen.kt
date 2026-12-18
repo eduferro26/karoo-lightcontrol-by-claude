@@ -97,32 +97,20 @@ fun SettingsScreen(
         )
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier =
             Modifier
                 .fillMaxSize()
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = KarooBackButtonClearance),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Karoo hides Android's navigation bar, so give the screen its own back control.
-            // It does exactly what the hardware back button does.
-            IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Atrás",
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Text(
-                "Karoo LightControl",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.weight(1f).padding(start = 4.dp),
-            )
+            Text("Karoo LightControl", style = MaterialTheme.typography.headlineSmall)
             Image(
                 painter = painterResource(R.drawable.ic_firefly),
                 contentDescription = "Karoo LightControl",
@@ -391,6 +379,9 @@ fun SettingsScreen(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
+
+    KarooBackButton(onClick = onBack, modifier = Modifier.align(Alignment.BottomStart))
+    }
 }
 
 @Composable
@@ -409,6 +400,39 @@ private fun ProtocolBadge(protocol: LightProtocol) {
                 fontSize = 9.sp,
             )
         }
+    }
+}
+
+/** Bottom padding so the last settings row can scroll clear of the back button. */
+private val KarooBackButtonClearance = 88.dp
+
+/**
+ * Back control in Karoo's own style: a half-pill flush with the left edge, at the bottom, level with
+ * the lower-left hardware button, so the touch target and the physical key are in the same place.
+ * Karoo hides Android's navigation bar; this does exactly what the hardware back button does.
+ */
+@Composable
+private fun KarooBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+            modifier
+                .padding(bottom = 20.dp)
+                .size(width = 64.dp, height = 56.dp)
+                .background(
+                    Color(0xFFCFE1F4),
+                    RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 28.dp, bottomEnd = 28.dp),
+                ).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Atrás",
+            tint = Color(0xFF1F2937),
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -452,19 +476,22 @@ private fun LightRow(
     val isConfigured = role != null
     val alpha = if (light.connected || !isConfigured) 1f else 0.4f
     val roleLabel =
-        when (role) {
-            LightRole.FRONT -> "Front"
-            LightRole.REAR -> "Rear"
-            null -> "Tap to configure"
+        when {
+            role == LightRole.FRONT -> "Front"
+            role == LightRole.REAR -> "Rear"
+            light.partOfRadar -> "Radar · Karoo"
+            else -> "Tap to configure"
         }
     val statusColor =
         when {
+            !isConfigured && light.partOfRadar -> MaterialTheme.colorScheme.onSurfaceVariant
             !isConfigured -> MaterialTheme.colorScheme.tertiary
             !light.connected -> MaterialTheme.colorScheme.onSurfaceVariant
             else -> MaterialTheme.colorScheme.primary
         }
     val backgroundColor =
         when {
+            !isConfigured && light.partOfRadar -> Color.Transparent
             !isConfigured -> Color(0xFFFFE082)
             !light.connected -> Color(0xFFE0E0E0)
             else -> Color.Transparent

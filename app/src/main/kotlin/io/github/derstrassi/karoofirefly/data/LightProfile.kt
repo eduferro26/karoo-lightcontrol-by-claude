@@ -121,6 +121,8 @@ data class LightControllerSettings(
     val ambientNightThreshold: Int = 50,
     val zoneNotificationsEnabled: Boolean = true,
     val lightAssignments: List<LightAssignment> = emptyList(),
+    /** One-time cleanup done: radar-integrated lights auto-assigned by 0.9/0.10 handed back to Karoo. */
+    val radarLightsReleased: Boolean = false,
 ) {
     val controlMode: LightControlMode
         get() =

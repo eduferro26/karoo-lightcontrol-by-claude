@@ -51,6 +51,8 @@ data class DiscoveredLight(
     val batteryPercent: Int? = null,
     val batteryStatus: String? = null,
     val temperature: Int? = null,
+    /** Light built into a radar (e.g. Garmin Varia RTL). Karoo manages it; we leave it alone by default. */
+    val partOfRadar: Boolean = false,
 )
 
 /** Outcome of the per-light "Probar" (test) button in the pairing list. */
@@ -245,6 +247,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
     private fun setupConsumers() {
         karooSystem.addConsumer<OnLocationChanged> { event ->
             timeController.onLocationUpdate(event.lat, event.lng)
+            saveLastLocation(event.lat, event.lng)
         }
 
         karooSystem.addConsumer<ActiveRideProfile> { event ->
@@ -300,6 +303,33 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         }
     }
 
+    private val locationPrefs by lazy { getSharedPreferences("last_location", MODE_PRIVATE) }
+    private var lastLocationSaveMs = 0L
+
+    /**
+     * Sunrise/sunset need a position. Karoo only sends one once GPS has a fix, so without this the
+     * time-based mode assumed "day" until then (e.g. starting at night or indoors). Keep the last
+     * position (saved at most every 10 minutes) and use it at startup.
+     */
+    private fun saveLastLocation(
+        lat: Double,
+        lng: Double,
+    ) {
+        val now = System.currentTimeMillis()
+        if (now - lastLocationSaveMs < 10 * 60_000L) return
+        lastLocationSaveMs = now
+        locationPrefs.edit().putFloat("lat", lat.toFloat()).putFloat("lng", lng.toFloat()).apply()
+    }
+
+    private fun restoreLastLocation() {
+        if (timeController.hasSunData()) return
+        if (!locationPrefs.contains("lat")) return
+        val lat = locationPrefs.getFloat("lat", 0f).toDouble()
+        val lng = locationPrefs.getFloat("lng", 0f).toDouble()
+        Timber.d("$TAG: using last saved position for sunrise/sunset")
+        timeController.onLocationUpdate(lat, lng)
+    }
+
     private fun loadSettings() {
         extensionScope.launch {
             var settings = repository.settingsFlow.first()
@@ -311,6 +341,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             engine.settings = settings
             timeController.dawnOffsetMinutes = settings.dawnOffsetMinutes
             timeController.duskOffsetMinutes = settings.duskOffsetMinutes
+            restoreLastLocation()
             engine.updateAmbientSensor()
         }
     }
@@ -447,6 +478,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         supported: Set<String>,
     ) {
         synchronized(autoAssignLock) {
+            if (light.partOfRadar) return // Karoo manages radar lights
             if (light.id in autoAssignedIds) return
             if (engine.settings.lightAssignments.any { it.deviceId == light.id }) return
             autoAssignedIds += light.id
@@ -475,6 +507,11 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
     }
 
     fun onAssignmentChanged() {
+        // A light configured by hand (e.g. a radar light we skip by default) now needs listeners.
+        for (a in engine.settings.lightAssignments) {
+            lightControl.registerConnectionState(a.deviceId)
+            lightControl.registerForLightParameters(a.deviceId)
+        }
         updateRadarMonitoring()
     }
 
@@ -502,6 +539,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                         radarAvailable = hasRadar
                         updateRadarMonitoring()
                     }
+                    val radarDevices = savedDevices.devices.filter { it.supportedDataTypes.contains(DataType.Type.RADAR) }
                     val lights =
                         savedDevices.devices
                             .filter { device ->
@@ -527,12 +565,21 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                                     "CRITICAL" -> 5
                                     else -> null
                                 }
+                            val serial = device.details.serialNumber
+                            val partOfRadar =
+                                device.supportedDataTypes.contains(DataType.Type.RADAR) ||
+                                    radarDevices.any { r ->
+                                        r.id != device.id &&
+                                            ((serial != null && r.details.serialNumber == serial) || r.name == device.name)
+                                    } ||
+                                    device.name.contains("RTL", ignoreCase = true)
                             AntDeviceInfo(
                                 device.id,
                                 device.name,
                                 device.details.manufacturer,
                                 batteryPercent,
                                 batteryText,
+                                partOfRadar,
                             )
                         }
                     updateAntLights()
@@ -543,9 +590,16 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                         }}",
                     )
 
-                    for ((id) in antDeviceCache) {
-                        lightControl.registerConnectionState(id)
-                        lightControl.registerForLightParameters(id)
+                    releaseRadarLightsOnce()
+
+                    // Radar-integrated lights are Karoo's: registering our listeners on them made the
+                    // Varia fight with Karoo's own handling (it would not even pair). Only touch them
+                    // if the rider explicitly configured one.
+                    val assignedIds = engine.settings.lightAssignments.map { it.deviceId }.toSet()
+                    for (info in antDeviceCache) {
+                        if (info.partOfRadar && info.id !in assignedIds) continue
+                        lightControl.registerConnectionState(info.id)
+                        lightControl.registerForLightParameters(info.id)
                     }
                 }
         }
@@ -557,7 +611,26 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         val manufacturer: String?,
         val batteryPercent: Int?,
         val batteryStatus: String?,
+        val partOfRadar: Boolean,
     )
+
+    /**
+     * 0.9/0.10 auto-assigned every light that reported a location, radar lights included. Hand
+     * those back to Karoo once; the rider can still configure one by hand afterwards.
+     */
+    private fun releaseRadarLightsOnce() {
+        if (engine.settings.radarLightsReleased || antDeviceCache.isEmpty()) return
+        val radarIds = antDeviceCache.filter { it.partOfRadar }.map { it.id }.toSet()
+        val newSettings =
+            engine.settings.copy(
+                lightAssignments = engine.settings.lightAssignments.filter { it.deviceId !in radarIds },
+                radarLightsReleased = true,
+            )
+        Timber.d("$TAG: releasing radar lights to Karoo: $radarIds")
+        engine.settings = newSettings
+        extensionScope.launch { repository.updateSettings(newSettings) }
+        updateRadarMonitoring()
+    }
 
     private var antDeviceCache = listOf<AntDeviceInfo>()
 
@@ -571,6 +644,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                     connected = lightControl.connectionStates.value[device.id] == "CONNECTED",
                     batteryPercent = device.batteryPercent,
                     batteryStatus = device.batteryStatus,
+                    partOfRadar = device.partOfRadar,
                 )
             }
     }

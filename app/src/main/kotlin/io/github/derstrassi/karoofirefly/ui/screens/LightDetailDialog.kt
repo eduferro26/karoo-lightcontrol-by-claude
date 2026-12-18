@@ -126,6 +126,14 @@ fun LightDetailDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (light.partOfRadar) {
+                    Text(
+                        "Luz integrada en un radar: la gestiona Karoo. Configurarla aquí puede " +
+                            "chocar con Karoo (el radar puede dejar de conectarse).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
 
                 val telemetryParts = mutableListOf<String>()
                 light.batteryPercent?.let { telemetryParts.add("Battery: $it%") }
