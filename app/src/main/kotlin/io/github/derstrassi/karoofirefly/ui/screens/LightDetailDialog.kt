@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import io.github.derstrassi.karoofirefly.DiscoveredLight
 import io.github.derstrassi.karoofirefly.data.LightAssignment
 import io.github.derstrassi.karoofirefly.data.LightModeOption
-import io.github.derstrassi.karoofirefly.data.LightProtocol
 import io.github.derstrassi.karoofirefly.data.LightRole
 import io.github.derstrassi.karoofirefly.data.modeProviderFor
 
@@ -71,12 +70,7 @@ fun LightDetailDialog(
         }
     }
 
-    val protocolLabel =
-        when (light.protocol) {
-            LightProtocol.ANT_PLUS -> "ANT+"
-            LightProtocol.BLE -> "BLE"
-            LightProtocol.IGPSPORT -> "iGPSport"
-        }
+    val protocolLabel = "ANT+"
     val connectionLabel = if (light.connected) "Connected" else "Not found"
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -201,8 +195,7 @@ fun LightDetailDialog(
                             },
                     )
 
-                    // The VS800 has no usable radar-flash mode, so the option is hidden for it.
-                    if (role == LightRole.REAR && light.protocol != LightProtocol.IGPSPORT) {
+                    if (role == LightRole.REAR) {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),

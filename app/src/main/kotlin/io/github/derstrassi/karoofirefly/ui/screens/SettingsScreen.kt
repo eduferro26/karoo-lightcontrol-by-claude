@@ -18,14 +18,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -69,7 +68,7 @@ fun SettingsScreen(
     antStatus: AntLinkStatus = AntLinkStatus.Idle,
     testResults: Map<String, LightTestResult> = emptyMap(),
     onTestLight: (DiscoveredLight) -> Unit = {},
-    onSearchBluetooth: () -> Unit = {},
+    onBack: () -> Unit = {},
 ) {
     var dawnOffset by remember(settings) { mutableFloatStateOf(settings.dawnOffsetMinutes.toFloat()) }
     var duskOffset by remember(settings) { mutableFloatStateOf(settings.duskOffsetMinutes.toFloat()) }
@@ -110,15 +109,28 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("KarooFireFly", style = MaterialTheme.typography.headlineSmall)
+            // Karoo hides Android's navigation bar, so give the screen its own back control.
+            // It does exactly what the hardware back button does.
+            IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Atrás",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Text(
+                "Karoo LightControl",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.weight(1f).padding(start = 4.dp),
+            )
             Image(
                 painter = painterResource(R.drawable.ic_firefly),
-                contentDescription = "KarooFireFly",
+                contentDescription = "Karoo LightControl",
                 modifier = Modifier.size(40.dp),
             )
         }
         Text(
-            "Automatic ANT+ and Bluetooth light control based on time of day and ambient light.",
+            "Automatic light control for the lights paired in Karoo's sensors.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -172,12 +184,6 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                 }
             }
-        }
-
-        TextButton(onClick = onSearchBluetooth) {
-            Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.size(4.dp))
-            Text("Buscar luces Bluetooth")
         }
 
         selectedLight?.let { light ->
@@ -376,18 +382,6 @@ fun SettingsScreen(
             })
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-        HorizontalDivider()
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text("Supported Lights", style = MaterialTheme.typography.titleSmall)
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            "ANT+: Garmin Varia, Bontrager Ion/Flare, Magene L508, and other ANT+ smart bike lights paired through Karoo.\n\nBLE: Magicshine Hori 1300, EVO 1300, EVO 1700, and other M1/M2/M3 series lights.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_SHA})",
@@ -403,29 +397,6 @@ fun SettingsScreen(
 private fun ProtocolBadge(protocol: LightProtocol) {
     val badgeShape = RoundedCornerShape(4.dp)
     when (protocol) {
-        LightProtocol.BLE -> {
-            Row(
-                modifier =
-                    Modifier
-                        .background(Color(0xFF1565C0), badgeShape)
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Default.Bluetooth,
-                    contentDescription = "BLE",
-                    modifier = Modifier.size(10.dp),
-                    tint = Color.White,
-                )
-                Text(
-                    "BLE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    fontSize = 9.sp,
-                )
-            }
-        }
-
         LightProtocol.ANT_PLUS -> {
             Text(
                 "ANT+",
@@ -438,33 +409,9 @@ private fun ProtocolBadge(protocol: LightProtocol) {
                 fontSize = 9.sp,
             )
         }
-
-        LightProtocol.IGPSPORT -> {
-            Row(
-                modifier =
-                    Modifier
-                        .background(Color(0xFF2E7D32), badgeShape)
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Default.Bluetooth,
-                    contentDescription = "iGPSport",
-                    modifier = Modifier.size(10.dp),
-                    tint = Color.White,
-                )
-                Text(
-                    "iGPS",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    fontSize = 9.sp,
-                )
-            }
-        }
     }
 }
 
-/** One line telling the rider whether the ANT+ link to Karoo's sensor service works. */
 @Composable
 private fun AntStatusLine(status: AntLinkStatus) {
     val (text, color) =

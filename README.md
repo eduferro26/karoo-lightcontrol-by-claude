@@ -1,6 +1,6 @@
 # Karoo LightControl
 
-Control automático de luces ANT+ y Bluetooth para Hammerhead Karoo.
+Control automático de las luces ANT+ emparejadas en Hammerhead Karoo.
 
 Basado en [KarooFireFly](https://github.com/szaffarano/karoofirefly) (derstrassi / szaffarano, licencia MIT),
 versión 0.7.2. Se instala como una app aparte (`io.github.eduferro26.karoolightcontrol`).
@@ -17,10 +17,16 @@ versión 0.7.2. Se instala como una app aparte (`io.github.eduferro26.karoolight
 - **Las luces ANT+ reciben su modo al conectarse:** Karoo suele tardar 10–30 s en encontrar las luces al
   empezar la ruta; antes, el modo enviado se perdía y no se reenviaba hasta el siguiente cambio día/noche.
 
+## Novedades 0.10.0
+
+- Solo luces ANT+ emparejadas en los sensores de Karoo: se ha quitado todo lo de Bluetooth (código, permisos y botón).
+  Las luces se añaden y gestionan desde Ajustes → Sensores de Karoo, como siempre.
+- Quitado el texto de "luces soportadas".
+- Flecha de **volver** arriba a la izquierda (Karoo oculta la barra de navegación); hace lo mismo que el botón físico.
+
 ## Novedades 0.9.0
 
 - Se acabó el error al instalar: el archivo de versión que consulta la Karoo (`manifest.json`) se publica con cada versión.
-- Solo pide el permiso de "dispositivos cercanos" si pulsas **Buscar luces Bluetooth** (las luces ANT+ no lo necesitan).
 - Prueba de cada luz con el icono ▶: parpadea 3 s, se apaga y el mensaje desaparece solo.
 - Si la luz ANT+ informa de si es delantera o trasera, se configura sola con modos por defecto.
 - Sigue el comportamiento estándar de Karoo: no envía órdenes fuera de ruta, no controla las luces en perfiles

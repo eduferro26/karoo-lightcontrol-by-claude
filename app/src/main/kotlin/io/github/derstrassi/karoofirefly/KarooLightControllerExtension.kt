@@ -1,7 +1,5 @@
 package io.github.derstrassi.karoofirefly
 
-import io.github.derstrassi.karoofirefly.ble.MagicshineBleController
-import io.github.derstrassi.karoofirefly.ble.igpsport.IgpsportBleController
 import io.github.derstrassi.karoofirefly.data.DayTimeZone
 import io.github.derstrassi.karoofirefly.data.LightProtocol
 import io.github.derstrassi.karoofirefly.data.LightRole
@@ -24,8 +22,6 @@ import io.hammerhead.karooext.models.InRideAlert
 import io.hammerhead.karooext.models.OnLocationChanged
 import io.hammerhead.karooext.models.OnStreamState
 import io.hammerhead.karooext.models.PlayBeepPattern
-import io.hammerhead.karooext.models.ReleaseBluetooth
-import io.hammerhead.karooext.models.RequestBluetooth
 import io.hammerhead.karooext.models.RideState
 import io.hammerhead.karooext.models.SavedDevices
 import io.hammerhead.karooext.models.StreamState
@@ -88,8 +84,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
 
     internal lateinit var karooSystem: KarooSystemService
     internal lateinit var lightControl: KarooLightControl
-    internal lateinit var magicshineController: MagicshineBleController
-    internal lateinit var igpsportController: IgpsportBleController
     private val lightControllers = mutableMapOf<LightProtocol, LightController>()
     internal lateinit var timeController: TimeBasedController
     internal lateinit var ambientLightSensor: AmbientLightSensor
@@ -109,8 +103,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
     private var radarConsumerId: String? = null
 
     @Volatile private var radarThreatActive = false
-    private var bleStartJob: kotlinx.coroutines.Job? = null
-    private var discoveryPollingJob: kotlinx.coroutines.Job? = null
 
     @Volatile private var settingsUiActive = false
 
@@ -121,9 +113,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
 
     /** An enabled radar is saved in Karoo's sensors; only then is radar monitoring started. */
     @Volatile private var radarAvailable = false
-
-    /** The rider pressed "Buscar luces Bluetooth" in this settings session. */
-    @Volatile private var bleDiscoveryRequested = false
 
     private val lastReconnectReapply = ConcurrentHashMap<String, Long>()
 
@@ -144,19 +133,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         karooSystem = KarooSystemService(applicationContext)
         repository = PreferencesRepository(applicationContext)
         lightControl = KarooLightControl(applicationContext)
-        magicshineController = MagicshineBleController(applicationContext)
         lightControllers[LightProtocol.ANT_PLUS] = lightControl
-        lightControllers[LightProtocol.BLE] = magicshineController
-        magicshineController.onDeviceConnected = {
-            stopBleIfNotNeeded()
-            engine.activeZone.value?.let { zone -> engine.onApplyZone?.invoke(zone) }
-        }
-        igpsportController = IgpsportBleController(applicationContext)
-        lightControllers[LightProtocol.IGPSPORT] = igpsportController
-        igpsportController.onDeviceConnected = { deviceId ->
-            stopBleIfNotNeeded()
-            engine.reapplyActiveZone(deviceId)
-        }
         timeController = TimeBasedController()
         ambientLightSensor = AmbientLightSensor(applicationContext)
         engine = LightControlEngine(timeController, ambientLightSensor)
@@ -203,15 +180,10 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             }
         }
 
-        // Merge ANT+ and BLE discovered lights
+        // Lights come only from Karoo's own sensor list (ANT+), with their live connection state.
         extensionScope.launch {
-            combine(
-                antLights,
-                magicshineController.discoveredLights,
-                igpsportController.discoveredLights,
-                lightControl.connectionStates,
-            ) { ant, ble, igps, connStates ->
-                ant.map { it.copy(connected = connStates[it.id] == "CONNECTED") } + ble + igps
+            combine(antLights, lightControl.connectionStates) { ant, connStates ->
+                ant.map { it.copy(connected = connStates[it.id] == "CONNECTED") }
             }.collect { merged ->
                 _discoveredLights.value = merged
             }
@@ -310,10 +282,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                         if (rideActive) engine.reapplyActiveZone()
                     }
                 }
-                startDiscoveryPolling()
-                // (Re)arm BLE for the ride so an assigned light that isn't connected yet
-                // gets discovered and connected mid-ride, not just at extension startup.
-                startBleIfNeeded()
+                discoverKarooLights()
                 updateRadarMonitoring()
             }
 
@@ -324,7 +293,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             is RideState.Idle -> {
                 if (!rideActive) return
                 rideActive = false
-                stopDiscoveryPolling()
                 stopRadarMonitoring()
                 engine.onRideStop()
                 if (!settingsUiActive) lightControl.unbind()
@@ -344,22 +312,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             timeController.dawnOffsetMinutes = settings.dawnOffsetMinutes
             timeController.duskOffsetMinutes = settings.duskOffsetMinutes
             engine.updateAmbientSensor()
-            syncBleAssignments()
-            startBleIfNeeded()
         }
-    }
-
-    private fun syncBleAssignments() {
-        magicshineController.assignedDeviceIds =
-            engine.settings.lightAssignments
-                .filter { it.protocol == LightProtocol.BLE }
-                .map { it.deviceId }
-                .toSet()
-        igpsportController.assignedDeviceIds =
-            engine.settings.lightAssignments
-                .filter { it.protocol == LightProtocol.IGPSPORT }
-                .map { it.deviceId }
-                .toSet()
     }
 
     fun testMode(
@@ -386,10 +339,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             val result =
                 try {
                     withTimeoutOrNull(TEST_READY_TIMEOUT_MS + TEST_ON_MS + 2_000L) {
-                        when (light.protocol) {
-                            LightProtocol.ANT_PLUS -> testAntLight(light)
-                            LightProtocol.BLE, LightProtocol.IGPSPORT -> testBleLight(light)
-                        }
+                        testAntLight(light)
                     } ?: LightTestResult(LightTestResult.State.FAILED, "Sin respuesta de Karoo.").also {
                         restoreAfterTest(light)
                     }
@@ -467,22 +417,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         )
     }
 
-    private suspend fun testBleLight(light: DiscoveredLight): LightTestResult {
-        if (!light.connected) {
-            return LightTestResult(
-                LightTestResult.State.FAILED,
-                "No conectada por Bluetooth. Enciéndela cerca de la Karoo.",
-            )
-        }
-        val mode =
-            pickTestMode(light)
-                ?: return LightTestResult(LightTestResult.State.FAILED, "No hay modos disponibles.")
-        lightControllers[light.protocol]?.setMode(light.id, mode)
-        kotlinx.coroutines.delay(TEST_ON_MS.milliseconds)
-        restoreAfterTest(light)
-        return LightTestResult(LightTestResult.State.OK, "Orden enviada: la luz debería haber parpadeado.")
-    }
-
     /** After a test, put the light back where the engine wants it during a ride, else off. */
     private fun restoreAfterTest(light: DiscoveredLight) {
         val assigned = engine.settings.lightAssignments.any { it.deviceId == light.id }
@@ -541,22 +475,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
     }
 
     fun onAssignmentChanged() {
-        syncBleAssignments()
-        // Connect newly assigned BLE lights
-        for (id in magicshineController.assignedDeviceIds) {
-            magicshineController.connect(id)
-        }
-        for (id in igpsportController.assignedDeviceIds) {
-            igpsportController.connect(id)
-        }
-        startBleIfNeeded()
         updateRadarMonitoring()
-    }
-
-    /** "Buscar luces Bluetooth" pressed (and permission granted): start BLE discovery. */
-    fun requestBleDiscovery() {
-        bleDiscoveryRequested = true
-        startBleIfNeeded()
     }
 
     fun setSettingsUiActive(active: Boolean) {
@@ -564,100 +483,9 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         settingsUiActive = active
         if (active) {
             lightControl.bind()
-            startDiscoveryPolling()
-            startBleIfNeeded()
-        } else {
-            bleDiscoveryRequested = false
-            if (!rideActive) {
-                stopDiscoveryPolling()
-                lightControl.unbind()
-            }
-            stopBleIfNotNeeded()
-        }
-    }
-
-    private fun allAssignedBleConnected(): Boolean {
-        val bleAssigned = magicshineController.assignedDeviceIds
-        val igpsAssigned = igpsportController.assignedDeviceIds
-        val bleOk = bleAssigned.isEmpty() || magicshineController.allConnected(bleAssigned)
-        val igpsOk = igpsAssigned.isEmpty() || igpsportController.allConnected(igpsAssigned)
-        return bleOk && igpsOk
-    }
-
-    private fun startDiscoveryPolling() {
-        if (discoveryPollingJob != null) return
-        discoveryPollingJob =
-            extensionScope.launch {
-                while (true) {
-                    discoverKarooLights()
-                    if (allAssignedBleConnected()) {
-                        Timber.d("$TAG: All assigned lights connected, stopping discovery polling")
-                        break
-                    }
-                    kotlinx.coroutines.delay(10_000.milliseconds)
-                }
-                discoveryPollingJob = null
-            }
-    }
-
-    private fun stopDiscoveryPolling() {
-        discoveryPollingJob?.cancel()
-        discoveryPollingJob = null
-    }
-
-    private fun hasBleAssignments(): Boolean =
-        engine.settings.lightAssignments.any {
-            it.protocol == LightProtocol.BLE || it.protocol == LightProtocol.IGPSPORT
-        }
-
-    private fun startBleIfNeeded() {
-        Timber.d("$TAG: startBleIfNeeded: settingsUiActive=$settingsUiActive, hasBleAssignments=${hasBleAssignments()}")
-        // Bluetooth is only touched when the rider asked to look for BLE lights, or already has one
-        // configured. ANT+-only setups never request Bluetooth (or its "nearby devices" permission).
-        if ((settingsUiActive && bleDiscoveryRequested) || hasBleAssignments()) {
-            bleStartJob?.cancel()
-            bleStartJob =
-                extensionScope.launch {
-                    kotlinx.coroutines.delay(2000.milliseconds)
-                    // Always hold Bluetooth while a BLE light is assigned so the supervisor can
-                    // reconnect a known light without a scan. Only run the scanner when a light
-                    // still needs discovering (or the settings UI is open), otherwise it would
-                    // scan for the whole ride even though everything is already connected.
-                    karooSystem.dispatch(RequestBluetooth(extension))
-                    // Assigned lights connect directly by their bonded address. This works even
-                    // when the light is on but idle and no longer advertising (Magicshine stops
-                    // advertising when idle), which scan-based discovery cannot handle — and it
-                    // needs no scanner, so there is no scan battery cost during a ride.
-                    for (id in magicshineController.assignedDeviceIds) {
-                        magicshineController.connect(id)
-                    }
-                    for (id in igpsportController.assignedDeviceIds) {
-                        igpsportController.connect(id)
-                    }
-                    // The scanner is only needed to discover NEW, not-yet-assigned lights, so run
-                    // it only while the settings UI is open — never for a whole ride.
-                    if (settingsUiActive && bleDiscoveryRequested) {
-                        Timber.d("$TAG: Starting BLE discovery")
-                        magicshineController.startDiscovery()
-                        igpsportController.startDiscovery()
-                    }
-                }
-        }
-    }
-
-    private fun stopBleIfNotNeeded() {
-        if (settingsUiActive) return
-        // The general discovery scanners only serve the settings UI (finding new, unassigned
-        // lights); they are never needed once settings is closed. Stop them regardless of
-        // connection state so a disconnected assigned light can't leave a low-latency scan running
-        // for a whole ride. Assigned lights still reconnect through each controller's own filtered
-        // low-power scan, which stopDiscovery() does not touch.
-        magicshineController.stopDiscovery()
-        igpsportController.stopDiscovery()
-        // Only drop the Bluetooth hold when nothing BLE is assigned; otherwise keep it so the
-        // controllers can reconnect assigned lights without a scan.
-        if (!hasBleAssignments()) {
-            karooSystem.dispatch(ReleaseBluetooth(extension))
+            discoverKarooLights()
+        } else if (!rideActive) {
+            lightControl.unbind()
         }
     }
 
@@ -865,10 +693,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         instance = null
         stopRadarMonitoring()
         engine.destroy()
-        magicshineController.destroy()
-        igpsportController.destroy()
         lightControl.unbind()
-        karooSystem.dispatch(ReleaseBluetooth(extension))
         karooSystem.disconnect()
         extensionScope.cancel()
         super.onDestroy()

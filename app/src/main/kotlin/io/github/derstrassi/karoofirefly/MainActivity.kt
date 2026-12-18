@@ -1,15 +1,10 @@
 package io.github.derstrassi.karoofirefly
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.derstrassi.karoofirefly.data.LightControllerSettings
 import io.github.derstrassi.karoofirefly.data.PreferencesRepository
@@ -26,28 +21,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var repository: PreferencesRepository
     private lateinit var luxSensor: AmbientLightSensor
     private var ownsLuxSensor = false
-
-    private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-            if (results.values.all { it }) {
-                KarooLightControllerExtension.getInstance()?.requestBleDiscovery()
-            }
-        }
-
-    /** Only called when the rider asks to look for Bluetooth lights. */
-    private fun startBleDiscoveryWithPermission() {
-        val perms =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-            } else {
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-            }
-        if (perms.any { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }) {
-            permissionLauncher.launch(perms)
-        } else {
-            KarooLightControllerExtension.getInstance()?.requestBleDiscovery()
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -141,9 +114,6 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onDeleteLight = { light ->
-                        if (light.protocol == io.github.derstrassi.karoofirefly.data.LightProtocol.BLE) {
-                            KarooLightControllerExtension.getInstance()?.magicshineController?.disconnect(light.id)
-                        }
                         lifecycleScope.launch {
                             val newAssignments = settings.lightAssignments.filter { it.deviceId != light.id }
                             val newSettings = settings.copy(lightAssignments = newAssignments)
@@ -162,7 +132,7 @@ class MainActivity : ComponentActivity() {
                     onTestLight = { light ->
                         KarooLightControllerExtension.getInstance()?.testLight(light)
                     },
-                    onSearchBluetooth = { startBleDiscoveryWithPermission() },
+                    onBack = { onBackPressedDispatcher.onBackPressed() },
                 )
             }
         }

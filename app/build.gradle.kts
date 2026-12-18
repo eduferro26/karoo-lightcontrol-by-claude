@@ -38,7 +38,7 @@ android {
         // CI builds get an increasing versionCode so each sideloaded build installs over the last.
         val ciBuild = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
         versionCode = 200 + ciBuild
-        versionName = if (ciBuild > 0) "0.9.0-b$ciBuild" else "0.9.0"
+        versionName = if (ciBuild > 0) "0.10.0-b$ciBuild" else "0.10.0"
         buildConfigField("String", "GIT_SHA", "\"${gitShortSha()}\"")
     }
 
@@ -100,7 +100,6 @@ dependencies {
     implementation(libs.timber)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.compose.material.icons.extended)
-    implementation(libs.nordic.ble.client)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

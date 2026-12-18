@@ -20,7 +20,7 @@ enum class DayTimeZone {
 enum class LightRole { FRONT, REAR }
 
 @Serializable
-enum class LightProtocol { ANT_PLUS, BLE, IGPSPORT }
+enum class LightProtocol { ANT_PLUS }
 
 @Serializable
 data class LightAssignment(
@@ -85,36 +85,6 @@ fun modeProviderFor(
             if (supported != null) DynamicAntPlusModeProvider(supported) else AntPlusModeProvider
         }
 
-        LightProtocol.BLE -> {
-            val config =
-                deviceId?.let {
-                    io.github.derstrassi.karoofirefly.KarooLightControllerExtension
-                        .getInstance()
-                        ?.magicshineController
-                        ?.getDeviceConfig(it)
-                }
-            if (config != null) {
-                io.github.derstrassi.karoofirefly.ble
-                    .MagicshineDeviceModeProvider(config)
-            } else {
-                io.github.derstrassi.karoofirefly.ble.MagicshineDeviceModeProvider(
-                    io.github.derstrassi.karoofirefly.ble.MagicshineDeviceConfig
-                        .forDevice("M1"),
-                )
-            }
-        }
-
-        LightProtocol.IGPSPORT -> {
-            val supported =
-                deviceId?.let {
-                    io.github.derstrassi.karoofirefly.KarooLightControllerExtension
-                        .getInstance()
-                        ?.igpsportController
-                        ?.supportedModes(it)
-                }
-            io.github.derstrassi.karoofirefly.ble.igpsport
-                .IgpsportModeProvider(supported)
-        }
     }
 
 enum class LightControlMode {

@@ -27,20 +27,20 @@ object PreviewData {
 
     val rearBleLight =
         DiscoveredLight(
-            id = "VS800",
-            name = "SEEMEE 300",
-            manufacturer = "Magicshine",
-            protocol = LightProtocol.BLE,
+            id = "FLARE",
+            name = "Flare RT",
+            manufacturer = "Trek",
+            protocol = LightProtocol.ANT_PLUS,
             connected = true,
             batteryPercent = 45,
         )
 
     val disconnectedLight =
         DiscoveredLight(
-            id = "M1",
-            name = "Magicshine M1",
-            manufacturer = "Magicshine",
-            protocol = LightProtocol.BLE,
+            id = "ION",
+            name = "Ion Pro RT",
+            manufacturer = "Trek",
+            protocol = LightProtocol.ANT_PLUS,
             connected = false,
             batteryPercent = null,
         )
@@ -61,9 +61,9 @@ object PreviewData {
             deviceId = rearBleLight.id,
             deviceName = rearBleLight.name,
             role = LightRole.REAR,
-            protocol = LightProtocol.BLE,
-            dayMode = "FLASH_50",
-            nightMode = "STEADY_100",
+            protocol = LightProtocol.ANT_PLUS,
+            dayMode = "SLOW_FLASH",
+            nightMode = "STEADY4",
         )
 
     val discoveredLights = listOf(frontAntLight, rearBleLight, disconnectedLight)
