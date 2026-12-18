@@ -17,13 +17,17 @@ versión 0.7.2. Se instala como una app aparte (`io.github.eduferro26.karoolight
 - **Las luces ANT+ reciben su modo al conectarse:** Karoo suele tardar 10–30 s en encontrar las luces al
   empezar la ruta; antes, el modo enviado se perdía y no se reenviaba hasta el siguiente cambio día/noche.
 
-## Instalación (sin saber de GitHub)
+## Instalación por sideload (app Hammerhead Companion)
 
-1. En GitHub, pestaña **Actions** → la ejecución más reciente con ✅ → sección **Artifacts** →
-   descarga `karoo-lightcontrol-debug-apk` (es un .zip; dentro está `app-debug.apk`).
-2. Instala el APK en la Karoo (por ejemplo, con la app Hammerhead Companion o con `adb install app-debug.apk`).
+1. En el móvil, abre este enlace (siempre apunta a la última versión):
+   `https://github.com/eduferro26/karoo-lightcontrol-by-claude/releases/latest/download/karoo-lightcontrol.apk`
+2. Elige **Compartir** → **Hammerhead Companion**. La Karoo (encendida y emparejada con el móvil)
+   descarga e instala la app.
 3. En la Karoo: Ajustes → Sensores → cada luz → **Auto Control: Off**.
 4. Abre Karoo LightControl, pulsa **Probar** en cada luz y comprueba que se enciende.
+
+Cada envío a la rama principal genera una nueva versión firmada con la misma clave
+(`app/sideload.keystore`, pública a propósito), así que se instala encima de la anterior sin desinstalar.
 
 ---
 

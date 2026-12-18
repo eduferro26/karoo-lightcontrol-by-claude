@@ -35,8 +35,10 @@ android {
         applicationId = "io.github.eduferro26.karoolightcontrol"
         minSdk = 24
         targetSdk = 35
-        versionCode = 200
-        versionName = "0.8.0"
+        // CI builds get an increasing versionCode so each sideloaded build installs over the last.
+        val ciBuild = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+        versionCode = 200 + ciBuild
+        versionName = if (ciBuild > 0) "0.8.0-b$ciBuild" else "0.8.0"
         buildConfigField("String", "GIT_SHA", "\"${gitShortSha()}\"")
     }
 
@@ -48,6 +50,13 @@ android {
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
+            } else {
+                // Fixed, deliberately public key for personal sideload builds: every build is signed
+                // with the same key, so Karoo accepts each new APK as an update of the previous one.
+                storeFile = file("sideload.keystore")
+                storePassword = "karoolight"
+                keyAlias = "sideload"
+                keyPassword = "karoolight"
             }
         }
     }
@@ -59,9 +68,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            if (System.getenv("KEYSTORE_PATH") != null) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {

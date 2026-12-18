@@ -1,4 +1,4 @@
-name: Build APK
+name: Build and publish APK
 
 on:
   push:
@@ -12,6 +12,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v7
@@ -25,12 +27,31 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Unit tests and debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug
+      - name: Unit tests and release APK
+        run: ./gradlew testDebugUnitTest assembleRelease
 
-      - name: Upload APK
+      - name: Stage APK
+        run: cp app/build/outputs/apk/release/app-release.apk karoo-lightcontrol.apk
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: karoo-lightcontrol-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: karoo-lightcontrol-apk
+          path: karoo-lightcontrol.apk
           if-no-files-found: error
+
+      # Pushes to the default branch become a GitHub release, so the APK has a stable public URL
+      # (…/releases/latest/download/karoo-lightcontrol.apk) that the Hammerhead Companion app can
+      # sideload, like the original KarooFireFly.
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v0.8.0-b${{ github.run_number }}
+          name: Karoo LightControl 0.8.0 (build ${{ github.run_number }})
+          target_commitish: ${{ github.sha }}
+          files: karoo-lightcontrol.apk
+          make_latest: true
+          body: |
+            Para instalar en la Karoo: abre este enlace en el móvil y compártelo con la app Hammerhead Companion:
+            https://github.com/${{ github.repository }}/releases/latest/download/karoo-lightcontrol.apk
