@@ -262,20 +262,20 @@ class LightControlEngine(
     private fun zoneChangeReason(zone: DayTimeZone): String =
         when (settings.controlMode) {
             LightControlMode.TIME_BASED -> {
-                "Sunrise/Sunset"
+                "hora"
             }
 
             LightControlMode.AMBIENT_LIGHT -> {
-                "Light sensor"
+                "sensor de luz"
             }
 
             LightControlMode.COMBINED -> {
                 if (zone !=
                     timeController.getCurrentZone()
                 ) {
-                    "Light sensor"
+                    "sensor de luz"
                 } else {
-                    "Sunrise/Sunset"
+                    "hora"
                 }
             }
 

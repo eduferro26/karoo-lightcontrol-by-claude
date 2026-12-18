@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.derstrassi.karoofirefly.data.LightControllerSettings
 import io.github.derstrassi.karoofirefly.data.PreferencesRepository
@@ -24,6 +27,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Karoo's own settings pages have no status bar; hide it so this screen looks the same.
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.statusBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
 
         repository = PreferencesRepository(applicationContext)
         val ext = KarooLightControllerExtension.getInstance()
@@ -86,8 +94,6 @@ class MainActivity : ComponentActivity() {
                     settings = settings,
                     discoveredLights = lights,
                     currentLux = luxValue,
-                    sunriseTime = KarooLightControllerExtension.getInstance()?.timeController?.getSunriseTime(),
-                    sunsetTime = KarooLightControllerExtension.getInstance()?.timeController?.getSunsetTime(),
                     onSave = { newSettings ->
                         lifecycleScope.launch {
                             repository.updateSettings(newSettings)
@@ -121,9 +127,6 @@ class MainActivity : ComponentActivity() {
                                 ext.onAssignmentChanged()
                             }
                         }
-                    },
-                    onTestMode = { deviceId, modeName ->
-                        KarooLightControllerExtension.getInstance()?.testMode(deviceId, modeName)
                     },
                     antStatus = antStatus,
                     testResults = testResults,

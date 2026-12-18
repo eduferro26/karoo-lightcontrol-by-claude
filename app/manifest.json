@@ -6,6 +6,6 @@
     "latestVersion": "0.8.0",
     "latestVersionCode": 200,
     "developer": "eduferro26 (based on KarooFireFly by derstrassi / szaffarano)",
-    "description": "Automatic ANT+ and Bluetooth bike light control for Karoo, based on time of day, ambient light and radar. Includes a per-light connection test.",
-    "releaseNotes": "- Fork of KarooFireFly 0.7.2.\n- ANT+ lights get their mode again when they (re)connect.\n- SensorService calls no longer run on the UI thread and time out instead of hanging.\n- Connection status and a Test button for every light in the pairing list."
+    "description": "Control automático de las luces ANT+ emparejadas en Karoo: modo de día o de noche según la hora, encendido y apagado con la actividad y parpadeo con radar. Las luces integradas en un radar las sigue gestionando Karoo.",
+    "releaseNotes": "- Diseño de pantallas como el de Karoo, en español.\n- Ficha de cada luz a pantalla completa con modos de día y de noche.\n- Día y noche automáticos según el GPS.\n- Solo luces ANT+ de los sensores de Karoo."
 }

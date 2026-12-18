@@ -172,7 +172,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                     InRideAlert(
                         id = "zone-change",
                         icon = R.drawable.ic_firefly,
-                        title = "$oldZone → $newZone ($reason)",
+                        title = "${zoneName(oldZone)} → ${zoneName(newZone)} ($reason)",
                         detail = buildModeDetail(newZone),
                         autoDismissMs = 30000,
                         backgroundColor = android.R.color.black,
@@ -485,7 +485,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                 listOf("SLOW_FLASH", "FAST_FLASH").firstOrNull { it in nonOff }
                     ?: nonOff.firstOrNull { it.contains("FLASH") }
             val steady =
-                listOf("STEADY4", "STEADY3", "STEADY2", "STEADY1", "STEADY5").firstOrNull { it in nonOff }
+                listOf("STEADY1", "STEADY2", "STEADY3", "STEADY4", "STEADY5").firstOrNull { it in nonOff }
                     ?: nonOff.firstOrNull()
             val assignment =
                 io.github.derstrassi.karoofirefly.data.LightAssignment(
@@ -647,13 +647,19 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             }
     }
 
+    private fun zoneName(zone: DayTimeZone): String =
+        when (zone) {
+            DayTimeZone.DAY -> "Día"
+            DayTimeZone.NIGHT -> "Noche"
+        }
+
     private fun buildModeDetail(zone: DayTimeZone?): String {
-        if (zone == null) return "Lights Off"
+        if (zone == null) return "Luces apagadas"
         return engine.settings.lightAssignments.joinToString("\n") {
             val roleLabel =
                 when (it.role) {
-                    LightRole.FRONT -> "F"
-                    LightRole.REAR -> "R"
+                    LightRole.FRONT -> "Del."
+                    LightRole.REAR -> "Tras."
                 }
             val modeId = it.modeForZone(zone)
             val displayName =
@@ -674,7 +680,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                     InRideAlert(
                         id = "light-toggle",
                         icon = R.drawable.ic_firefly,
-                        title = "Lights Toggled",
+                        title = "Luces",
                         detail = buildModeDetail(engine.activeZone.value),
                         autoDismissMs = 3000,
                         backgroundColor = android.R.color.black,
@@ -689,7 +695,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                     InRideAlert(
                         id = "light-mode",
                         icon = R.drawable.ic_firefly,
-                        title = "Light Mode Changed",
+                        title = "Modo de luz",
                         detail = buildModeDetail(engine.activeZone.value),
                         autoDismissMs = 3000,
                         backgroundColor = android.R.color.black,

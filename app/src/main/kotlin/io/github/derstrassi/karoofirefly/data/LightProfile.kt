@@ -62,8 +62,10 @@ class DynamicAntPlusModeProvider(
                 .mapNotNull { name ->
                     val mode = LightMode.fromKarooName(name)
                     if (mode != null) LightModeOption(mode.karooName, mode.displayName) else null
-                }.sortedBy { LightMode.fromKarooName(it.id)?.modeNumber ?: Int.MAX_VALUE }
-        return if (modes.any { it.id == "OFF" }) modes else listOf(LightModeOption("OFF", "Off")) + modes
+                }.filter { it.id != "OFF" }
+                .sortedBy { LightMode.fromKarooName(it.id)?.modeNumber ?: Int.MAX_VALUE }
+        // Karoo lists "Apagado" last.
+        return modes + LightModeOption("OFF", LightMode.OFF.displayName)
     }
 }
 
