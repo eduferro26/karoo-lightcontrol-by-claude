@@ -1,7 +1,7 @@
 {
     "label": "Karoo LightControl",
     "packageName": "io.github.eduferro26.karoolightcontrol",
-    "iconUrl": "https://raw.githubusercontent.com/eduferro26/karoo-lightcontrol-by-claude/main/docs/ic_firefly.svg",
+    "iconUrl": "https://raw.githubusercontent.com/eduferro26/karoo-lightcontrol-by-claude/HEAD/docs/ic_firefly.svg",
     "latestApkUrl": "https://github.com/eduferro26/karoo-lightcontrol-by-claude/releases/latest/download/karoo-lightcontrol.apk",
     "latestVersion": "0.8.0",
     "latestVersionCode": 200,
