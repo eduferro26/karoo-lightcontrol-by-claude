@@ -71,6 +71,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         private const val TEST_READY_TIMEOUT_MS = 6_000L
         private const val TEST_RESULT_VISIBLE_MS = 8_000L
         private const val RIDE_START_REAPPLY_DELAY_MS = 8_000L
+        private const val RIDE_WATCHDOG_INTERVAL_MS = 30_000L
         private const val RECONNECT_REAPPLY_MIN_INTERVAL_MS = 30_000L
         private const val BIKE_LIGHT_DATA_TYPE = "TYPE_BIKE_LIGHT_ID"
         private const val DEVICE_TYPE_BIKE_LIGHT = 35
@@ -101,6 +102,9 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
 
     /** Latest test outcome per light id, for the pairing list. */
     val testResults: StateFlow<Map<String, LightTestResult>> = _testResults
+
+    /** Today's sunrise/sunset as the app computes them; day/night switches exactly at these. */
+    val sunTimes get() = timeController.sunTimes
 
     private var savedDevicesConsumerId: String? = null
     private var radarConsumerId: String? = null
@@ -194,7 +198,12 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
 
         // When the SensorService light session becomes ready (we bind lazily on ride/UI),
         // re-apply the current zone so ANT+ lights catch up despite the async bind.
+        // Also after a reconnect: listeners are gone with the old session, so register them again.
         lightControl.onServiceReady = {
+            for (info in antDeviceCache) {
+                lightControl.registerConnectionState(info.id)
+                lightControl.registerForLightParameters(info.id)
+            }
             engine.activeZone.value?.let { zone -> engine.onApplyZone?.invoke(zone) }
         }
 
@@ -270,6 +279,23 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         discoverKarooLights()
     }
 
+    private var rideWatchdog: kotlinx.coroutines.Job? = null
+
+    /**
+     * During a ride, check every 30 s that the session with Karoo's sensor service is alive. If it
+     * dropped, every later mode change (day → night) was silently lost until the next ride.
+     */
+    private fun startRideWatchdog() {
+        rideWatchdog?.cancel()
+        rideWatchdog =
+            extensionScope.launch {
+                while (rideActive) {
+                    kotlinx.coroutines.delay(RIDE_WATCHDOG_INTERVAL_MS.milliseconds)
+                    if (rideActive) lightControl.ensureConnected()
+                }
+            }
+    }
+
     private fun handleRideState(state: RideState) {
         when (state) {
             is RideState.Recording -> {
@@ -282,6 +308,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                 lightControl.bind()
                 engine.onRideStart()
                 if (starting) {
+                    startRideWatchdog()
                     // Karoo's own Auto Control switches the lights on at ride start in its default
                     // mode. Re-send ours a few seconds later so it is the one that sticks.
                     extensionScope.launch {
@@ -300,6 +327,8 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             is RideState.Idle -> {
                 if (!rideActive) return
                 rideActive = false
+                rideWatchdog?.cancel()
+                rideWatchdog = null
                 stopRadarMonitoring()
                 engine.onRideStop()
                 if (!settingsUiActive) lightControl.unbind()

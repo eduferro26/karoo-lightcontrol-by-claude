@@ -6,6 +6,6 @@
     "latestVersion": "0.8.0",
     "latestVersionCode": 200,
     "developer": "eduferro26 (based on KarooFireFly by derstrassi / szaffarano)",
-    "description": "Control automático de las luces ANT+ emparejadas en Karoo: modo de día o de noche según la hora, encendido y apagado con la actividad y parpadeo con radar. Las luces integradas en un radar las sigue gestionando Karoo.",
-    "releaseNotes": "- Control de la luz de los radares.\n- Parpadeo al detectar vehículo.\n- Posición tomada de la luz."
+    "description": "Control automático de las luces ANT+ de la Karoo: modo de día o de noche y parpadeo al detectar un vehículo con el radar.",
+    "releaseNotes": "- Reconexión automática con las luces durante la ruta.\n- Hora de amanecer o anochecer en la pantalla principal.\n- Campos de datos en español."
 }

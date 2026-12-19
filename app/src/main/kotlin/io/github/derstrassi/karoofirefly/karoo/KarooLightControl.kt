@@ -72,6 +72,7 @@ class KarooLightControl(
 
         /** Max time to wait for onServiceConnected after bindService(). */
         private const val BIND_TIMEOUT_MS = 10_000L
+        private const val RECONNECT_DELAY_MS = 3_000L
 
         /** Max time a single SensorService binder transaction may take before we give up on it. */
         private const val TRANSACTION_TIMEOUT_MS = 5_000L
@@ -158,6 +159,9 @@ class KarooLightControl(
     private var isBound = false
     private var bindRequested = false
 
+    /** Someone (a ride, the settings screen) needs the session; lost connections are re-made. */
+    @Volatile private var wantBound = false
+
     private val _connectionStates = MutableStateFlow<Map<String, String>>(emptyMap())
     val connectionStates: StateFlow<Map<String, String>> = _connectionStates
     private val _supportedModes = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
@@ -214,11 +218,13 @@ class KarooLightControl(
                 registeredListeners.clear()
                 _status.value = AntLinkStatus.Error("Se perdió la conexión con el servicio de sensores de Karoo.")
                 Timber.d("$TAG: Disconnected from SensorService")
+                mainHandler.postDelayed({ ensureConnected() }, RECONNECT_DELAY_MS)
             }
 
             override fun onBindingDied(name: ComponentName?) {
                 Timber.e("$TAG: SensorService binding died")
                 _status.value = AntLinkStatus.Error("La conexión con el servicio de sensores de Karoo se cayó.")
+                mainHandler.postDelayed({ ensureConnected() }, RECONNECT_DELAY_MS)
             }
 
             override fun onNullBinding(name: ComponentName?) {
@@ -408,6 +414,7 @@ class KarooLightControl(
 
     /** Binds to Karoo's SensorService to claim the light-command session. Idempotent. */
     fun bind() {
+        wantBound = true
         if (bindRequested) return
         val intent =
             Intent().apply {
@@ -443,11 +450,26 @@ class KarooLightControl(
     }
 
     /**
+     * If the session is wanted but was lost or is broken (Karoo's sensor service restarted, a
+     * command got stuck), drops it and binds again. Once ready, [onServiceReady] lets the caller
+     * re-register its lights and re-send their modes. Cheap no-op while everything is fine.
+     */
+    fun ensureConnected() {
+        if (!wantBound) return
+        val status = _status.value
+        if (bindRequested && status !is AntLinkStatus.Error) return
+        Timber.w("$TAG: light session lost ($status), reconnecting")
+        unbind()
+        bind()
+    }
+
+    /**
      * Releases the light-command session so Karoo's own light control regains it.
      * Unbinding drops our SensorService connection, which releases the light-command
      * binder and our listener registrations on the service side.
      */
     fun unbind() {
+        wantBound = false
         if (!bindRequested) return
         // Unbinding drops our SensorService connection, which releases the light-command
         // binder and our listener registrations service-side — no synchronous unregister

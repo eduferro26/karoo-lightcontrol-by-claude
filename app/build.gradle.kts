@@ -38,7 +38,7 @@ android {
         // CI builds get an increasing versionCode so each sideloaded build installs over the last.
         val ciBuild = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
         versionCode = 200 + ciBuild
-        versionName = if (ciBuild > 0) "0.16.1-b$ciBuild" else "0.16.1"
+        versionName = if (ciBuild > 0) "0.17.0-b$ciBuild" else "0.17.0"
         buildConfigField("String", "GIT_SHA", "\"${gitShortSha()}\"")
     }
 

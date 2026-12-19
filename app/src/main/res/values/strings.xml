@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Karoo LightControl</string>
-    <string name="light_status">Light Status</string>
-    <string name="light_status_desc">Shows current light mode and battery</string>
-    <string name="light_battery">Light Battery</string>
-    <string name="light_battery_desc">Battery level of each configured light</string>
-    <string name="mode_switch">Mode Switch</string>
-    <string name="mode_switch_desc">Tap to cycle light zone (Day / Night / Off)</string>
-    <string name="toggle_lights">Toggle Lights</string>
-    <string name="cycle_mode">Cycle Light Mode</string>
+    <string name="light_status">Estado de las luces</string>
+    <string name="light_status_desc">Modo actual y batería de las luces</string>
+    <string name="light_battery">Batería de las luces</string>
+    <string name="light_battery_desc">Batería de cada luz</string>
+    <string name="mode_switch">Cambio de modo</string>
+    <string name="mode_switch_desc">Toca para pasar por Día / Noche / Apagado</string>
+    <string name="toggle_lights">Encender o apagar luces</string>
+    <string name="cycle_mode">Cambiar modo de luz</string>
     <string name="settings">Settings</string>
     <string name="pairing">Light Pairing</string>
     <string name="profiles">Light Profiles</string>
