@@ -1,4 +1,4 @@
-# Karoo LightControl
+# LightControl para Karoo
 
 **Basado en [KarooFireFly](https://github.com/derstrassi/karoofirefly) de derstrassi**, licencia MIT
 (importado desde el fork de [szaffarano](https://github.com/szaffarano/karoofirefly), versión 0.7.2).
@@ -19,13 +19,14 @@ Extensión para Hammerhead Karoo que controla las luces ANT+ añadidas en los se
    `https://github.com/eduferro26/karoo-lightcontrol-by-claude/releases/latest/download/karoo-lightcontrol.apk`
 2. Elige **Compartir** → **Hammerhead Companion**. La Karoo, encendida y emparejada con el móvil,
    descarga e instala la app.
-3. Abre Karoo LightControl y pulsa ▶ en cada luz para comprobar que responde.
+3. Abre LightControl y pulsa ▶ en cada luz para comprobar que responde.
 
 Recomendado: en Karoo, en Sensores, entra en cada luz y desactiva **Control automático**, para que Karoo y la
 app no se pisen.
 
 ## Historial de cambios
 
+- **0.19.1** — La app pasa a llamarse solo «LightControl».
 - **0.19.0** — Limpieza interna: fuera el código que ya no se usaba (control manual, ajustes antiguos, restos de Bluetooth). Sin cambios visibles.
 - **0.18.0** — Quitados los campos de datos y las acciones rápidas heredados de la original: no funcionaban.
 - **0.17.0** — Reconexión automática con las luces durante la ruta. Línea de día/noche con la hora del cambio.

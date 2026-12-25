@@ -42,7 +42,7 @@ jobs:
           run = int(os.environ["GITHUB_RUN_NUMBER"])
           repo = os.environ["GITHUB_REPOSITORY"]
           m = json.load(open("app/manifest.json"))
-          m["latestVersion"] = f"0.19.0-b{run}"
+          m["latestVersion"] = f"0.19.1-b{run}"
           m["latestVersionCode"] = 200 + run
           m["latestApkUrl"] = f"https://github.com/{repo}/releases/latest/download/karoo-lightcontrol.apk"
           json.dump(m, open("manifest.json", "w"), indent=4, ensure_ascii=False)
@@ -63,8 +63,8 @@ jobs:
         if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: v0.19.0-b${{ github.run_number }}
-          name: Karoo LightControl 0.19.0 (build ${{ github.run_number }})
+          tag_name: v0.19.1-b${{ github.run_number }}
+          name: LightControl 0.19.1 (build ${{ github.run_number }})
           target_commitish: ${{ github.sha }}
           files: |
             karoo-lightcontrol.apk
