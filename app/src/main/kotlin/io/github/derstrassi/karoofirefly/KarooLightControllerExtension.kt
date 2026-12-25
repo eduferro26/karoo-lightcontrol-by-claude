@@ -6,9 +6,6 @@ import io.github.derstrassi.karoofirefly.data.LightAssignment
 import io.github.derstrassi.karoofirefly.data.LightRole
 import io.github.derstrassi.karoofirefly.data.PreferencesRepository
 import io.github.derstrassi.karoofirefly.data.modeProviderFor
-import io.github.derstrassi.karoofirefly.datatypes.LightBatteryDataType
-import io.github.derstrassi.karoofirefly.datatypes.LightStatusDataType
-import io.github.derstrassi.karoofirefly.datatypes.ModeSwitchDataType
 import io.github.derstrassi.karoofirefly.engine.AmbientLightSensor
 import io.github.derstrassi.karoofirefly.engine.LightControlEngine
 import io.github.derstrassi.karoofirefly.engine.TimeBasedController
@@ -124,14 +121,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
     private val lastReconnectReapply = ConcurrentHashMap<String, Long>()
 
     private val extensionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    override val types by lazy {
-        listOf(
-            LightStatusDataType(engine),
-            ModeSwitchDataType(engine),
-            LightBatteryDataType(engine, discoveredLights),
-        )
-    }
 
     override fun onCreate() {
         super.onCreate()
@@ -691,41 +680,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                     .find { m -> m.id == modeId }
                     ?.displayName ?: modeId
             "$roleLabel: $displayName"
-        }
-    }
-
-    override fun onBonusAction(actionId: String) {
-        Timber.d("$TAG: BonusAction $actionId")
-        when (actionId) {
-            "toggle-lights" -> {
-                engine.onToggleLights()
-                karooSystem.dispatch(
-                    InRideAlert(
-                        id = "light-toggle",
-                        icon = R.drawable.ic_firefly,
-                        title = "Luces",
-                        detail = buildModeDetail(engine.activeZone.value),
-                        autoDismissMs = 3000,
-                        backgroundColor = android.R.color.black,
-                        textColor = android.R.color.white,
-                    ),
-                )
-            }
-
-            "cycle-mode" -> {
-                engine.onCycleMode()
-                karooSystem.dispatch(
-                    InRideAlert(
-                        id = "light-mode",
-                        icon = R.drawable.ic_firefly,
-                        title = "Modo de luz",
-                        detail = buildModeDetail(engine.activeZone.value),
-                        autoDismissMs = 3000,
-                        backgroundColor = android.R.color.black,
-                        textColor = android.R.color.white,
-                    ),
-                )
-            }
         }
     }
 
