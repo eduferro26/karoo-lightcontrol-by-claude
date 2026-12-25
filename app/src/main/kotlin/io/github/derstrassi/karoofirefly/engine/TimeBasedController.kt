@@ -25,9 +25,6 @@ open class TimeBasedController {
     /** Today's sunrise and sunset, for showing them on screen. */
     val sunTimes: StateFlow<SunTimes?> = _sunTimes
 
-    /** Offset in minutes from sunrise/sunset. Fixed at 0: night is exactly sunset → sunrise, like Karoo. */
-    var dawnOffsetMinutes: Int = 0
-    var duskOffsetMinutes: Int = 0
 
     /**
      * Update with new GPS coordinates. Recalculates sunrise/sunset.
@@ -73,27 +70,16 @@ open class TimeBasedController {
         val sunset = lastSunset ?: return DayTimeZone.DAY
         val now = Calendar.getInstance()
 
-        val dayStart =
-            (sunrise.clone() as Calendar).apply {
-                add(Calendar.MINUTE, dawnOffsetMinutes)
-            }
-        val nightStart =
-            (sunset.clone() as Calendar).apply {
-                add(Calendar.MINUTE, duskOffsetMinutes)
-            }
-
+        // Night is exactly sunset → sunrise, the same moment Karoo switches its screen.
         return when {
-            now.before(dayStart) -> DayTimeZone.NIGHT
-            now.before(nightStart) -> DayTimeZone.DAY
+            now.before(sunrise) -> DayTimeZone.NIGHT
+            now.before(sunset) -> DayTimeZone.DAY
             else -> DayTimeZone.NIGHT
         }
     }
 
     fun hasSunData(): Boolean = lastSunrise != null && lastSunset != null
 
-    fun getSunriseTime(): Calendar? = lastSunrise
-
-    fun getSunsetTime(): Calendar? = lastSunset
 }
 
 data class SunTimes(

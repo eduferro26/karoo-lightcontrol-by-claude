@@ -1,17 +1,15 @@
 package io.github.derstrassi.karoofirefly
 
 import io.github.derstrassi.karoofirefly.data.DayTimeZone
-import io.github.derstrassi.karoofirefly.data.LightProtocol
 import io.github.derstrassi.karoofirefly.data.LightAssignment
 import io.github.derstrassi.karoofirefly.data.LightRole
 import io.github.derstrassi.karoofirefly.data.PreferencesRepository
-import io.github.derstrassi.karoofirefly.data.modeProviderFor
+import io.github.derstrassi.karoofirefly.data.availableModes
 import io.github.derstrassi.karoofirefly.engine.AmbientLightSensor
 import io.github.derstrassi.karoofirefly.engine.LightControlEngine
 import io.github.derstrassi.karoofirefly.engine.TimeBasedController
 import io.github.derstrassi.karoofirefly.karoo.AntLinkStatus
 import io.github.derstrassi.karoofirefly.karoo.KarooLightControl
-import io.github.derstrassi.karoofirefly.light.LightController
 import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.extension.KarooExtension
 import io.hammerhead.karooext.models.ActiveRideProfile
@@ -44,16 +42,14 @@ data class DiscoveredLight(
     val id: String,
     val name: String,
     val manufacturer: String? = null,
-    val protocol: LightProtocol = LightProtocol.ANT_PLUS,
     val connected: Boolean = true,
     val batteryPercent: Int? = null,
     val batteryStatus: String? = null,
-    val temperature: Int? = null,
-    /** Light built into a radar (e.g. Garmin Varia RTL). Karoo manages it; we leave it alone by default. */
+    /** Light built into a radar (Garmin Varia RTL, Lezyne): shown as "Radar", can flash on approaching cars. */
     val partOfRadar: Boolean = false,
 )
 
-/** Outcome of the per-light "Probar" (test) button in the pairing list. */
+/** Outcome of the per-light test (▶) button. */
 data class LightTestResult(
     val state: State,
     val message: String,
@@ -85,7 +81,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
 
     internal lateinit var karooSystem: KarooSystemService
     internal lateinit var lightControl: KarooLightControl
-    private val lightControllers = mutableMapOf<LightProtocol, LightController>()
     internal lateinit var timeController: TimeBasedController
     internal lateinit var ambientLightSensor: AmbientLightSensor
     internal lateinit var engine: LightControlEngine
@@ -97,7 +92,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
 
     private val _testResults = MutableStateFlow<Map<String, LightTestResult>>(emptyMap())
 
-    /** Latest test outcome per light id, for the pairing list. */
+    /** Latest test outcome per light id, for the light list. */
     val testResults: StateFlow<Map<String, LightTestResult>> = _testResults
 
     /** Today's sunrise/sunset as the app computes them; day/night switches exactly at these. */
@@ -129,7 +124,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         karooSystem = KarooSystemService(applicationContext)
         repository = PreferencesRepository(applicationContext)
         lightControl = KarooLightControl(applicationContext)
-        lightControllers[LightProtocol.ANT_PLUS] = lightControl
         timeController = TimeBasedController()
         ambientLightSensor = AmbientLightSensor(applicationContext)
         engine = LightControlEngine(timeController, ambientLightSensor)
@@ -137,7 +131,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         engine.onApplyZone = { zone ->
             for (assignment in engine.settings.lightAssignments) {
                 val modeName = if (zone == null) "OFF" else assignment.modeForZone(zone)
-                lightControllers[assignment.protocol]?.setMode(assignment.deviceId, modeName)
+                lightControl.setMode(assignment.deviceId, modeName)
             }
             updateRadarMonitoring()
         }
@@ -153,7 +147,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                     } else {
                         zoneMode
                     }
-                lightControllers[assignment.protocol]?.setMode(assignment.deviceId, modeName)
+                lightControl.setMode(assignment.deviceId, modeName)
             }
         }
 
@@ -354,32 +348,14 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
 
     private fun loadSettings() {
         extensionScope.launch {
-            var settings = repository.settingsFlow.first()
-            val migrated = settings.migrateProfilesToAssignments()
-            if (migrated != settings) {
-                repository.updateSettings(migrated)
-                settings = migrated
-            }
-            engine.settings = settings
+            engine.settings = repository.settingsFlow.first()
             restoreLastLocation()
             engine.updateAmbientSensor()
         }
     }
 
-    fun testMode(
-        deviceId: String,
-        modeName: String,
-    ) {
-        val assignment = engine.settings.lightAssignments.find { it.deviceId == deviceId } ?: return
-        extensionScope.launch {
-            lightControllers[assignment.protocol]?.setMode(deviceId, modeName)
-            kotlinx.coroutines.delay(3000.milliseconds)
-            lightControllers[assignment.protocol]?.setMode(deviceId, "OFF")
-        }
-    }
-
     /**
-     * Pairing-list test button: a short, bounded check. The light flashes for [TEST_ON_MS], is put
+     * Test button (▶): a short, bounded check. The light flashes for [TEST_ON_MS], is put
      * back (off, or the mode the engine wants during a ride) and the result disappears after
      * [TEST_RESULT_VISIBLE_MS]. The whole test can never take longer than about 10 s.
      */
@@ -415,8 +391,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
     /** A mode that is easy to spot: a flash if the light has one, else any non-OFF mode. */
     private fun pickTestMode(light: DiscoveredLight): String? {
         val modes =
-            modeProviderFor(light.protocol, light.id)
-                .availableModes()
+            availableModes(light.id)
                 .map { it.id }
                 .filter { !it.equals("OFF", ignoreCase = true) }
         return modes.firstOrNull { it == "FAST_FLASH" }
@@ -474,7 +449,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         if (rideActive && assigned && engine.hasEverAppliedZone) {
             engine.reapplyActiveZone(light.id)
         } else {
-            lightControllers[light.protocol]?.setMode(light.id, "OFF")
+            lightControl.setMode(light.id, "OFF")
         }
     }
 
@@ -509,11 +484,10 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                 listOf("STEADY1", "STEADY2", "STEADY3", "STEADY4", "STEADY5").firstOrNull { it in nonOff }
                     ?: nonOff.firstOrNull()
             val assignment =
-                io.github.derstrassi.karoofirefly.data.LightAssignment(
+                LightAssignment(
                     deviceId = light.id,
                     deviceName = light.name,
                     role = role,
-                    protocol = LightProtocol.ANT_PLUS,
                     dayMode = flash ?: steady ?: "OFF",
                     nightMode = steady ?: flash ?: "OFF",
                     // The point of controlling a radar's light: warn cars that are closing in.
@@ -540,7 +514,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
     }
 
     fun onAssignmentChanged() {
-        // A light configured by hand (e.g. a radar light we skip by default) now needs listeners.
+        // Make sure every configured light has its listeners.
         for (a in engine.settings.lightAssignments) {
             lightControl.registerConnectionState(a.deviceId)
             lightControl.registerForLightParameters(a.deviceId)
@@ -675,8 +649,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                 }
             val modeId = it.modeForZone(zone)
             val displayName =
-                modeProviderFor(it.protocol, it.deviceId)
-                    .availableModes()
+                availableModes(it.deviceId)
                     .find { m -> m.id == modeId }
                     ?.displayName ?: modeId
             "$roleLabel: $displayName"
@@ -763,7 +736,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
             val currentMode = if (zone == null) "OFF" else assignment.modeForZone(zone)
             // Car closing in: warn. Car gone: back to the day/night mode.
             val modeName = if (threatDetected) warningMode(assignment.deviceId, currentMode) else currentMode
-            lightControllers[assignment.protocol]?.setMode(assignment.deviceId, modeName)
+            lightControl.setMode(assignment.deviceId, modeName)
         }
     }
 

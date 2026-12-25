@@ -7,5 +7,5 @@
     "latestVersionCode": 200,
     "developer": "eduferro26 (based on KarooFireFly by derstrassi / szaffarano)",
     "description": "Control automático de las luces ANT+ de la Karoo: modo de día o de noche y parpadeo al detectar un vehículo con el radar.",
-    "releaseNotes": "- Quitados los campos de datos y las acciones rápidas, que no funcionaban."
+    "releaseNotes": "- Limpieza interna del código. Sin cambios visibles."
 }

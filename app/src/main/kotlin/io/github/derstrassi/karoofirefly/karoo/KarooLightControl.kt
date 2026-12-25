@@ -11,7 +11,6 @@ import android.os.IInterface
 import android.os.Parcel
 import android.os.Parcelable
 import androidx.core.content.edit
-import io.github.derstrassi.karoofirefly.light.LightController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -42,7 +41,7 @@ sealed interface AntLinkStatus {
 
 class KarooLightControl(
     private val context: Context,
-) : LightController {
+) {
     companion object {
         private const val TAG = "KarooLightControl"
         private const val SENSOR_DESCRIPTOR = "io.hammerhead.sensorservice.SensorServiceAIDL"
@@ -51,7 +50,6 @@ class KarooLightControl(
 
         // LightCommandConnectionAIDL transaction codes (unchanged so far across firmware versions).
         private const val TX_REGISTER_LIGHT_PARAMS = 1
-        private const val TX_UNREGISTER_LIGHT_PARAMS = 2
         private const val TX_SET_LIGHT_MODE = 3
 
         // SensorServiceAIDL transaction codes as they were before Karoo OS 1.663.2548 (15 Oct 2026).
@@ -60,7 +58,6 @@ class KarooLightControl(
         // 6/7 -> 7/8). These are therefore only base values: the real codes are resolved at runtime
         // in resolveSensorServiceTransactions() by probing for the LightCommand binder.
         private const val BASE_TX_REGISTER_DEVICE_CONNECTION = 6
-        private const val BASE_TX_UNREGISTER_DEVICE_CONNECTION = 7
         private const val BASE_TX_GET_LIGHT_CMD = 17
 
         // Shifts to probe, most likely first: +1 (Karoo OS 1.663+), 0 (older firmware, Karoo 2),
@@ -151,8 +148,6 @@ class KarooLightControl(
     // Resolved per firmware by resolveSensorServiceTransactions(); null until the probe succeeds.
     @Volatile private var txRegisterDeviceConnection: Int? = null
 
-    @Volatile private var txUnregisterDeviceConnection: Int? = null
-
     private val prefs by lazy { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     private var lightModeParcelableCreator: ((String) -> Parcelable)? = null
     private var deviceCreator: ((String) -> Parcelable)? = null
@@ -212,7 +207,6 @@ class KarooLightControl(
                 sensorBinder = null
                 lightCmdBinder = null
                 txRegisterDeviceConnection = null
-                txUnregisterDeviceConnection = null
                 isBound = false
                 bindRequested = false
                 registeredListeners.clear()
@@ -250,7 +244,6 @@ class KarooLightControl(
     private fun resolveSensorServiceTransactions(service: IBinder) {
         lightCmdBinder = null
         txRegisterDeviceConnection = null
-        txUnregisterDeviceConnection = null
 
         val cachedShift = prefs.getInt(PREF_TX_SHIFT, -1).takeIf { it >= 0 }
         val candidates = (listOfNotNull(cachedShift) + TX_SHIFT_CANDIDATES).distinct()
@@ -259,13 +252,8 @@ class KarooLightControl(
             val binder = probeLightCommandBinder(service, code) ?: continue
             lightCmdBinder = binder
             txRegisterDeviceConnection = BASE_TX_REGISTER_DEVICE_CONNECTION + shift
-            txUnregisterDeviceConnection = BASE_TX_UNREGISTER_DEVICE_CONNECTION + shift
             if (cachedShift != shift) prefs.edit { putInt(PREF_TX_SHIFT, shift) }
-            Timber.i(
-                "%snull",
-                "$TAG: SensorService transaction shift=$shift " +
-                    "(getLightCommand=$code, registerDeviceConnection=$txRegisterDeviceConnection), ",
-            )
+            Timber.i("$TAG: SensorService transaction shift=$shift (getLightCommand=$code, registerDeviceConnection=$txRegisterDeviceConnection)")
             return
         }
         Timber.e(
@@ -579,7 +567,7 @@ class KarooLightControl(
     }
 
     /** Fire-and-forget; never blocks the caller (which is often the main thread). */
-    override fun setMode(
+    fun setMode(
         deviceId: String,
         modeName: String,
     ) {
@@ -833,34 +821,4 @@ class KarooLightControl(
             callReply.recycle()
         }
     }
-
-    fun unregisterConnectionState(deviceId: String) {
-        serviceExecutor.execute { unregisterConnectionStateBlocking(deviceId) }
-    }
-
-    private fun unregisterConnectionStateBlocking(deviceId: String) {
-        val binder = sensorBinder ?: return
-        val txUnregister = txUnregisterDeviceConnection ?: return
-        val listenerId = if (deviceId.startsWith("light-conn-")) deviceId else "light-conn-$deviceId"
-        if (listenerId !in registeredListeners) return
-
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        try {
-            data.writeInterfaceToken(SENSOR_DESCRIPTOR)
-            data.writeString(listenerId)
-            callBinder("unregisterDeviceConnection") {
-                binder.transact(txUnregister, data, reply, 0)
-                reply.readException()
-            }.getOrThrow()
-            registeredListeners.remove(listenerId)
-        } catch (e: Exception) {
-            Timber.e(e, "$TAG: Failed to unregister connection state for $listenerId")
-        } finally {
-            data.recycle()
-            reply.recycle()
-        }
-    }
-
-    fun isConnected(): Boolean = lightCmdBinder != null
 }

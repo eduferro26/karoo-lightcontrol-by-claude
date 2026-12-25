@@ -35,8 +35,6 @@ enum class LightMode(
     ;
 
     companion object {
-        fun fromModeNumber(number: Int): LightMode? = entries.find { it.modeNumber == number }
-
         fun fromKarooName(name: String): LightMode? = entries.find { it.karooName == name }
 
         val FALLBACK_MODES = listOf(STEADY_1, STEADY_3, STEADY_LOW, SLOW_FLASH, FAST_FLASH, OFF)

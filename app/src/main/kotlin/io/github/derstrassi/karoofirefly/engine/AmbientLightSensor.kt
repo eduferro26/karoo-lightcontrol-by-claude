@@ -39,7 +39,6 @@ class AmbientLightSensor(
 
     var nightThreshold: Int = 50
 
-    val isAvailable: Boolean get() = lightSensor != null
 
     private var running = false
 

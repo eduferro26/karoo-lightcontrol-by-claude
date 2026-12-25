@@ -26,6 +26,7 @@ app no se pisen.
 
 ## Historial de cambios
 
+- **0.19.0** — Limpieza interna: fuera el código que ya no se usaba (control manual, ajustes antiguos, restos de Bluetooth). Sin cambios visibles.
 - **0.18.0** — Quitados los campos de datos y las acciones rápidas heredados de la original: no funcionaban.
 - **0.17.0** — Reconexión automática con las luces durante la ruta. Línea de día/noche con la hora del cambio.
 - **0.16.0** — También controla la luz de los radares, con parpadeo al detectar un vehículo. La posición la da la luz.

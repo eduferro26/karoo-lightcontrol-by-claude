@@ -46,10 +46,9 @@ import io.github.derstrassi.karoofirefly.BuildConfig
 import io.github.derstrassi.karoofirefly.DiscoveredLight
 import io.github.derstrassi.karoofirefly.LightTestResult
 import io.github.derstrassi.karoofirefly.data.LightAssignment
-import io.github.derstrassi.karoofirefly.data.LightControlMode
 import io.github.derstrassi.karoofirefly.data.LightControllerSettings
 import io.github.derstrassi.karoofirefly.data.LightRole
-import io.github.derstrassi.karoofirefly.data.modeProviderFor
+import io.github.derstrassi.karoofirefly.data.availableModes
 import io.github.derstrassi.karoofirefly.engine.SunTimes
 import io.github.derstrassi.karoofirefly.karoo.AntLinkStatus
 import io.github.derstrassi.karoofirefly.ui.theme.KarooBackButton
@@ -149,7 +148,7 @@ private fun mergeSavedLights(
     val missing =
         settings.lightAssignments
             .filter { it.deviceId !in ids }
-            .map { DiscoveredLight(it.deviceId, it.deviceName, null, it.protocol, connected = false) }
+            .map { DiscoveredLight(it.deviceId, it.deviceName, connected = false) }
     return discovered + missing
 }
 
@@ -322,7 +321,7 @@ private fun AmbientPage(
     KarooPage("Sensor de luz") {
         KarooHeading("Sensor de luz", Icons.Outlined.BrightnessAuto)
         KarooOnOff(settings.useAmbientLight) {
-            onSave(settings.copy(lightControlMode = LightControlMode.fromFlags(true, it).name))
+            onSave(settings.withAmbientLight(it))
         }
         KarooDescription("Además de la hora, las luces pasan a modo noche cuando hay poca luz (túneles, tormenta).")
         if (settings.useAmbientLight) {
@@ -422,7 +421,7 @@ private fun LightPage(
     onDelete: () -> Unit,
     onTest: () -> Unit,
 ) {
-    val modes = modeProviderFor(light.protocol, light.id).availableModes()
+    val modes = availableModes(light.id)
     var confirmDelete by remember(light.id) { mutableStateOf(false) }
 
     fun update(
