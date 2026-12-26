@@ -38,7 +38,7 @@ android {
         // CI builds get an increasing versionCode so each sideloaded build installs over the last.
         val ciBuild = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
         versionCode = 200 + ciBuild
-        versionName = if (ciBuild > 0) "0.20.0-b$ciBuild" else "0.20.0"
+        versionName = if (ciBuild > 0) "0.20.1-b$ciBuild" else "0.20.1"
         buildConfigField("String", "GIT_SHA", "\"${gitShortSha()}\"")
     }
 
@@ -64,10 +64,6 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro",
-            )
             signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -95,21 +91,14 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.bundles.compose.ui)
     implementation(libs.androidx.datastore.preferences)
-    implementation(libs.androidx.glance.appwidget)
     implementation(libs.sunrise.sunset)
     implementation(libs.timber)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.compose.material.icons.extended)
 
-    debugImplementation(libs.androidx.compose.ui.tooling)
-
     testImplementation(libs.junit)
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)
-
-    // ANT Android SDK - place ant-lib.aar in app/libs/
-    // Download from: https://github.com/ant-wireless/ANT-Android-SDKs
-    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
 }
 
 // Regenerates app/manifest.json from the current version and RELEASE_NOTES env var.

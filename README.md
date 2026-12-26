@@ -26,6 +26,7 @@ app no se pisen.
 
 ## Historial de cambios
 
+- **0.20.1** — Limpieza: fuera librerías sin uso (ANT, widgets, herramientas de vista previa) y capturas antiguas.
 - **0.20.0** — Ajustes al libro de estilo: la prueba sin confirmar sale en naranja, los resultados ya no mueven la pantalla y se quita la línea de día/noche.
 - **0.19.1** — La app pasa a llamarse solo «LightControl».
 - **0.19.0** — Limpieza interna: fuera el código que ya no se usaba (control manual, ajustes antiguos, restos de Bluetooth). Sin cambios visibles.
