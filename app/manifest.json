@@ -6,6 +6,6 @@
     "latestVersion": "0.8.0",
     "latestVersionCode": 200,
     "developer": "eduferro26 (based on KarooFireFly by derstrassi / szaffarano)",
-    "description": "Control automático de las luces ANT+ de la Karoo: modo de día o de noche y parpadeo al detectar un vehículo con el radar.",
-    "releaseNotes": "- La app pasa a llamarse LightControl."
+    "description": "Control automático de las luces ANT+ del Karoo: modo de día o de noche y parpadeo al detectar un vehículo con el radar.",
+    "releaseNotes": "- La prueba sin confirmar sale en naranja.\n- Los resultados ya no mueven la pantalla.\n- Sin la línea de día/noche."
 }

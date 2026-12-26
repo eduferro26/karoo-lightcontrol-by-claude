@@ -84,11 +84,6 @@ class MainActivity : ComponentActivity() {
                         ?.status
                         ?.collectAsState()
                         ?.value ?: io.github.derstrassi.karoofirefly.karoo.AntLinkStatus.Idle
-                val sunTimes =
-                    ext
-                        ?.sunTimes
-                        ?.collectAsState()
-                        ?.value
                 val testResults =
                     ext
                         ?.testResults
@@ -135,7 +130,6 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     antStatus = antStatus,
-                    sunTimes = sunTimes,
                     testResults = testResults,
                     onTestLight = { light ->
                         KarooLightControllerExtension.getInstance()?.testLight(light)

@@ -102,7 +102,7 @@ class KarooLightControl(
                 Timber.e("$TAG: SensorService did not answer within ${BIND_TIMEOUT_MS}ms")
                 _status.value =
                     AntLinkStatus.Error(
-                        "El servicio de sensores de Karoo no responde. Reinicia la Karoo y vuelve a probar.",
+                        "El servicio de sensores de Karoo no responde. Reinicia el Karoo y vuelve a probar.",
                     )
             }
         }

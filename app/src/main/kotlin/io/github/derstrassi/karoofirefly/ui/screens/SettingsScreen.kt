@@ -30,9 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,7 +47,6 @@ import io.github.derstrassi.karoofirefly.data.LightAssignment
 import io.github.derstrassi.karoofirefly.data.LightControllerSettings
 import io.github.derstrassi.karoofirefly.data.LightRole
 import io.github.derstrassi.karoofirefly.data.availableModes
-import io.github.derstrassi.karoofirefly.engine.SunTimes
 import io.github.derstrassi.karoofirefly.karoo.AntLinkStatus
 import io.github.derstrassi.karoofirefly.ui.theme.KarooBackButton
 import io.github.derstrassi.karoofirefly.ui.theme.KarooBackButtonClearance
@@ -65,10 +62,6 @@ import io.github.derstrassi.karoofirefly.ui.theme.KarooSlider
 import io.github.derstrassi.karoofirefly.ui.theme.KarooSectionHeader
 import io.github.derstrassi.karoofirefly.ui.theme.KarooStatusCard
 import io.github.derstrassi.karoofirefly.ui.theme.KarooTitleBar
-import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToInt
 import io.github.derstrassi.karoofirefly.ui.theme.KarooToggleRow
 
@@ -86,7 +79,6 @@ fun SettingsScreen(
     onUpdateAssignment: (String, LightAssignment?) -> Unit = { _, _ -> },
     onDeleteLight: (DiscoveredLight) -> Unit = {},
     antStatus: AntLinkStatus = AntLinkStatus.Idle,
-    sunTimes: SunTimes? = null,
     testResults: Map<String, LightTestResult> = emptyMap(),
     onTestLight: (DiscoveredLight) -> Unit = {},
     onBack: () -> Unit = {},
@@ -122,7 +114,6 @@ fun SettingsScreen(
                 settings = settings,
                 lights = allLights,
                 antStatus = antStatus,
-                sunTimes = sunTimes,
                 testResults = testResults,
                 onSave = onSave,
                 onOpenLight = { selectedId = it.id },
@@ -157,7 +148,6 @@ private fun MainPage(
     settings: LightControllerSettings,
     lights: List<DiscoveredLight>,
     antStatus: AntLinkStatus,
-    sunTimes: SunTimes?,
     testResults: Map<String, LightTestResult>,
     onSave: (LightControllerSettings) -> Unit,
     onOpenLight: (DiscoveredLight) -> Unit,
@@ -177,8 +167,6 @@ private fun MainPage(
             if (antStatus is AntLinkStatus.Error) {
                 KarooDescription(antStatus.message, color = KarooColors.Red)
             }
-
-            SunStatusRow(sunTimes)
 
             KarooSectionHeader("Luces")
             if (lights.isEmpty()) {
@@ -232,41 +220,6 @@ private fun MainPage(
             )
         }
     }
-}
-
-/**
- * "Día · Anochece a las 17:25": what the app considers it is now and when it will switch, so it can
- * be compared at a glance with Karoo's own light/dark screen change.
- */
-@Composable
-private fun SunStatusRow(sunTimes: SunTimes?) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000)
-            now = System.currentTimeMillis()
-        }
-    }
-    if (sunTimes == null) {
-        KarooRow(
-            label = "Día",
-            icon = Icons.Outlined.LightMode,
-            subLabel = "Esperando la posición GPS para saber cuándo anochece",
-        )
-        return
-    }
-    val format = SimpleDateFormat("HH:mm", Locale.getDefault())
-    val (label, detail) =
-        when {
-            now < sunTimes.sunriseMillis -> "Noche" to "Amanece a las ${format.format(Date(sunTimes.sunriseMillis))}"
-            now < sunTimes.sunsetMillis -> "Día" to "Anochece a las ${format.format(Date(sunTimes.sunsetMillis))}"
-            else -> "Noche" to "Amanece sobre las ${format.format(Date(sunTimes.sunriseMillis))}"
-        }
-    KarooRow(
-        label = label,
-        icon = if (label == "Día") Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-        subLabel = detail,
-    )
 }
 
 private fun onOff(on: Boolean) = if (on) "Encendido" else "Apagado"
@@ -488,11 +441,9 @@ private fun LightPage(
             KarooRow(
                 label = if (testResult?.state == LightTestResult.State.RUNNING) "Probando…" else "Probar luz",
                 icon = Icons.Filled.PlayArrow,
-                iconTint = testColor(testResult).takeIf { testResult != null } ?: KarooColors.Accent,
-                subLabel =
-                    testResult?.takeIf { it.state != LightTestResult.State.RUNNING }?.message
-                        ?: "Parpadea 3 segundos y se apaga",
-                subLabelColor = testColor(testResult).takeIf { it != KarooColors.Button } ?: KarooColors.TextSecondary,
+                // The result only changes the icon colour, so nothing below moves.
+                iconTint = if (testResult == null) KarooColors.Accent else testColor(testResult),
+                subLabel = "Parpadea 3 s y se apaga",
                 onClick = onTest,
             )
             if (assignment != null) {

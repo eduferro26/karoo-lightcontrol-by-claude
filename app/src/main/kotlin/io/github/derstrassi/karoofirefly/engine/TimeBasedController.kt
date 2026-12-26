@@ -3,8 +3,6 @@ package io.github.derstrassi.karoofirefly.engine
 import ca.rmen.sunrisesunset.SunriseSunset
 import io.github.derstrassi.karoofirefly.data.DayTimeZone
 import timber.log.Timber
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import java.util.Calendar
 
 /**
@@ -19,12 +17,6 @@ open class TimeBasedController {
 
     /** Day of year the sun times were computed for; a new day needs new times. */
     private var calculatedForDay: Int = -1
-
-    private val _sunTimes = MutableStateFlow<SunTimes?>(null)
-
-    /** Today's sunrise and sunset, for showing them on screen. */
-    val sunTimes: StateFlow<SunTimes?> = _sunTimes
-
 
     /**
      * Update with new GPS coordinates. Recalculates sunrise/sunset.
@@ -52,9 +44,6 @@ open class TimeBasedController {
         lastSunrise = result[0]
         lastSunset = result[1]
         calculatedForDay = now.get(Calendar.DAY_OF_YEAR)
-        val sunrise = lastSunrise
-        val sunset = lastSunset
-        _sunTimes.value = if (sunrise != null && sunset != null) SunTimes(sunrise.timeInMillis, sunset.timeInMillis) else null
 
         Timber.d(
             "Sunrise/sunset calculated: sunrise=%s, sunset=%s",
@@ -81,8 +70,3 @@ open class TimeBasedController {
     fun hasSunData(): Boolean = lastSunrise != null && lastSunset != null
 
 }
-
-data class SunTimes(
-    val sunriseMillis: Long,
-    val sunsetMillis: Long,
-)

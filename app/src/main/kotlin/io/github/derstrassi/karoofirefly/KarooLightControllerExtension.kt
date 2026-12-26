@@ -95,9 +95,6 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
     /** Latest test outcome per light id, for the light list. */
     val testResults: StateFlow<Map<String, LightTestResult>> = _testResults
 
-    /** Today's sunrise/sunset as the app computes them; day/night switches exactly at these. */
-    val sunTimes get() = timeController.sunTimes
-
     private var savedDevicesConsumerId: String? = null
     private var radarConsumerId: String? = null
 
@@ -385,6 +382,8 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         state: LightTestResult.State,
         message: String,
     ) {
+        // The screen shows only the icon colour; the reason goes to the log for diagnosis.
+        Timber.d("$TAG: light test $id: $state – $message")
         _testResults.update { it + (id to LightTestResult(state, message)) }
     }
 
@@ -416,7 +415,7 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
                 lightControl.status.first { it is AntLinkStatus.Ready || it is AntLinkStatus.Error }
             }
         if (status == null) {
-            return LightTestResult(LightTestResult.State.FAILED, "Karoo no responde. Reinicia la Karoo y prueba otra vez.")
+            return LightTestResult(LightTestResult.State.FAILED, "Karoo no responde. Reinicia el Karoo y prueba otra vez.")
         }
         if (status is AntLinkStatus.Error) return LightTestResult(LightTestResult.State.FAILED, status.message)
 
@@ -437,10 +436,12 @@ class KarooLightControllerExtension : KarooExtension("karoo-lightcontrol", Build
         kotlinx.coroutines.delay(TEST_ON_MS.milliseconds)
         val confirmed = lightControl.reportedModes.value[light.id] == mode
         restoreAfterTest(light)
-        return LightTestResult(
-            LightTestResult.State.OK,
-            if (confirmed) "OK: la luz confirmó el parpadeo." else "Orden enviada: la luz debería haber parpadeado.",
-        )
+        // Green only when the light itself reports the new mode; sent but unconfirmed is orange.
+        return if (confirmed) {
+            LightTestResult(LightTestResult.State.OK, "La luz confirmó el parpadeo.")
+        } else {
+            LightTestResult(LightTestResult.State.WARNING, "Orden enviada, la luz no lo confirmó.")
+        }
     }
 
     /** After a test, put the light back where the engine wants it during a ride, else off. */
